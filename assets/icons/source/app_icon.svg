@@ -1,0 +1,40 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512" fill="none">
+  <defs>
+    <linearGradient id="bgGrad" x1="256" y1="16" x2="256" y2="496" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#3AA0FF"/>
+      <stop offset="100%" stop-color="#0A63E0"/>
+    </linearGradient>
+    <linearGradient id="topHighlight" x1="256" y1="16" x2="256" y2="184" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.30"/>
+      <stop offset="100%" stop-color="#FFFFFF" stop-opacity="0.00"/>
+    </linearGradient>
+    <clipPath id="plateClip">
+      <path d="M 148 16 H 364 C 452 16 496 60 496 148 V 364 C 496 452 452 496 364 496 H 148 C 60 496 16 452 16 364 V 148 C 16 60 60 16 148 16 Z"/>
+    </clipPath>
+    <filter id="fgShadow" x="64" y="100" width="384" height="332" filterUnits="userSpaceOnUse" color-interpolation-filters="sRGB">
+      <feDropShadow dx="0" dy="10" stdDeviation="12" flood-color="#000000" flood-opacity="0.20"/>
+    </filter>
+  </defs>
+
+  <!-- Continuous squircle plate (16..496, transparent corners for Windows) -->
+  <path d="M 148 16 H 364 C 452 16 496 60 496 148 V 364 C 496 452 452 496 364 496 H 148 C 60 496 16 452 16 364 V 148 C 16 60 60 16 148 16 Z"
+        fill="url(#bgGrad)"/>
+
+  <!-- Subtle 1px inner top highlight fading to 0 at 35% height -->
+  <g clip-path="url(#plateClip)">
+    <path d="M 148 17 H 364 C 451.2 17 495 60.8 495 148 V 364 C 495 451.2 451.2 495 364 495 H 148 C 60.8 495 17 451.2 17 364 V 148 C 17 60.8 60.8 17 148 17 Z"
+          stroke="url(#topHighlight)" stroke-width="2"/>
+  </g>
+
+  <!-- Foreground strictly inside center 60% safe zone (102.4..409.6) -->
+  <g filter="url(#fgShadow)">
+    <!-- Front-facing spatial screen (rounded rect frame with clean inner aperture) -->
+    <rect x="114" y="138" width="284" height="184" rx="34" fill="#FFFFFF"/>
+    <rect x="142" y="166" width="228" height="128" rx="16" fill="#1C7DF0" fill-opacity="0.18"/>
+    <rect x="164" y="188" width="106" height="16" rx="8" fill="#1C7DF0" fill-opacity="0.34"/>
+    <rect x="164" y="218" width="152" height="12" rx="6" fill="#1C7DF0" fill-opacity="0.22"/>
+    <rect x="164" y="242" width="84" height="12" rx="6" fill="#1C7DF0" fill-opacity="0.22"/>
+    <!-- Slim wrist / strap capsule pill below -->
+    <rect x="176" y="346" width="160" height="28" rx="14" fill="#FFFFFF"/>
+  </g>
+</svg>

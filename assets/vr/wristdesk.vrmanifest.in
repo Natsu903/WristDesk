@@ -1,0 +1,15 @@
+{
+  "applications": [
+    {
+      "app_key": "@WRISTDESK_APP_KEY@",
+      "launch_type": "binary",
+      "binary_path_windows": "WristDesk.exe",
+      "is_dashboard_overlay": true,
+      "action_manifest_path": "assets/vr/actions.json",
+      "strings": {
+        "en_us": { "name": "@WRISTDESK_DISPLAY_NAME_EN@" },
+        "zh_cn": { "name": "@WRISTDESK_DISPLAY_NAME_ZH@" }
+      }
+    }
+  ]
+}

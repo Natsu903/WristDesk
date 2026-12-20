@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256" fill="none">
+  <defs>
+    <linearGradient id="bgGradSmall" x1="128" y1="8" x2="128" y2="248" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#3AA0FF"/>
+      <stop offset="100%" stop-color="#0A63E0"/>
+    </linearGradient>
+    <linearGradient id="topHighlightSmall" x1="128" y1="8" x2="128" y2="92" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.30"/>
+      <stop offset="100%" stop-color="#FFFFFF" stop-opacity="0.00"/>
+    </linearGradient>
+    <clipPath id="plateClipSmall">
+      <path d="M 74 8 H 182 C 226 8 248 30 248 74 V 182 C 248 226 226 248 182 248 H 74 C 30 248 8 226 8 182 V 74 C 8 30 30 8 74 8 Z"/>
+    </clipPath>
+  </defs>
+
+  <!-- Continuous squircle plate -->
+  <path d="M 74 8 H 182 C 226 8 248 30 248 74 V 182 C 248 226 226 248 182 248 H 74 C 30 248 8 226 8 182 V 74 C 8 30 30 8 74 8 Z"
+        fill="url(#bgGradSmall)"/>
+
+  <!-- Subtle top inner highlight -->
+  <g clip-path="url(#plateClipSmall)">
+    <path d="M 74 9 H 182 C 225.4 9 247 30.6 247 74 V 182 C 247 225.4 225.4 247 182 247 H 74 C 30.6 247 9 225.4 9 182 V 74 C 9 30.6 30.6 9 74 9 Z"
+          stroke="url(#topHighlightSmall)" stroke-width="2"/>
+  </g>
+
+  <!-- Simplified bold screen glyph for <= 24px (omits bottom wrist capsule) -->
+  <rect x="44" y="64" width="168" height="128" rx="28" fill="#FFFFFF"/>
+  <rect x="68" y="88" width="120" height="80" rx="14" fill="#1877F2"/>
+</svg>

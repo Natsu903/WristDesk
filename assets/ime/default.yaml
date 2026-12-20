@@ -1,0 +1,76 @@
+# WristDesk minimal self-contained Rime default config (no external dependencies)
+config_version: '1.0'
+
+schema_list:
+  - schema: wristdesk_pinyin
+
+menu:
+  page_size: 5
+
+switcher:
+  caption: ''
+  hotkeys: []
+
+punctuator:
+  full_shape:
+    ' ' : { commit: '　' }
+    ',' : { commit: '，' }
+    '.' : { commit: '。' }
+    '<' : '《'
+    '>' : '》'
+    '/' : '、'
+    '?' : { commit: '？' }
+    ';' : { commit: '；' }
+    ':' : { commit: '：' }
+    "'" : { pair: [ '‘', '’' ] }
+    '"' : { pair: [ '“', '”' ] }
+    '\\' : '、'
+    '!' : { commit: '！' }
+    '(' : '（'
+    ')' : '）'
+    '[' : '【'
+    ']' : '】'
+    '{' : '「'
+    '}' : '」'
+    '-' : '－'
+    '_' : '——'
+    '@' : '@'
+  half_shape:
+    ',' : { commit: '，' }
+    '.' : { commit: '。' }
+    '<' : '《'
+    '>' : '》'
+    '/' : '/'
+    '?' : { commit: '？' }
+    ';' : { commit: '；' }
+    ':' : { commit: '：' }
+    "'" : "'"
+    '"' : { pair: [ '“', '”' ] }
+    '!' : { commit: '！' }
+    '(' : '（'
+    ')' : '）'
+    '[' : '【'
+    ']' : '】'
+    '-' : '-'
+    '@' : '@'
+
+key_binder:
+  bindings:
+    - { when: paging, accept: minus, send: Page_Up }
+    - { when: has_menu, accept: equal, send: Page_Down }
+    - { when: paging, accept: comma, send: Page_Up }
+    - { when: has_menu, accept: period, send: Page_Down }
+    - { when: has_menu, accept: Page_Up, send: Page_Up }
+    - { when: has_menu, accept: Page_Down, send: Page_Down }
+
+recognizer:
+  patterns: {}
+
+ascii_composer:
+  good_old_caps_lock: true
+  switch_key:
+    Shift_L: noop
+    Shift_R: noop
+    Control_L: noop
+    Control_R: noop
+    Caps_Lock: noop

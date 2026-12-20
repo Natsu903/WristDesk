@@ -1,0 +1,52 @@
+# Build & release outputs
+out/
+build/
+*.user
+*.suo
+*.sln
+*.vcxproj*
+.vs/
+.vscode/
+
+# Internal planning, audit, and changelog documents
+OPERATION_CHANGELOG.md
+WristDesk-开发规划.md
+WristDesk-程序审计与修改建议*.md
+WristDesk-UI风格计划书.md
+WristDesk-UI.svg
+WristDesk-UI-Apple.svg
+docs/
+
+# Unused icon scratch / QA previews (keep *.svg sources)
+assets/icons/source/*.png
+
+# Large third-party caches, samples, PDBs, and non-Windows binaries
+third_party/_downloads/
+third_party/openvr/samples/
+third_party/openvr/controller_callouts/
+third_party/openvr/docs/
+third_party/openvr/codegen/
+third_party/openvr/src/
+third_party/openvr/bin/androidarm64/
+third_party/openvr/bin/linux32/
+third_party/openvr/bin/linux64/
+third_party/openvr/bin/linuxarm64/
+third_party/openvr/bin/osx32/
+third_party/openvr/bin/win32/
+third_party/openvr/bin/win64/*.pdb
+third_party/openvr/lib/androidarm64/
+third_party/openvr/lib/linux32/
+third_party/openvr/lib/linux64/
+third_party/openvr/lib/linuxarm64/
+third_party/openvr/lib/osx32/
+third_party/openvr/lib/win32/
+third_party/librime/dist/bin/
+third_party/librime/dist/lib/*.pdb
+
+# Local temp / OS artifacts
+*.log
+*.bak
+__pycache__/
+*.pyc
+Thumbs.db
+.DS_Store

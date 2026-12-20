@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256" fill="none">
+  <!-- Monochrome pure white geometric screen + wrist pill on transparent background -->
+  <rect x="20" y="34" width="216" height="142" rx="26" stroke="#FFFFFF" stroke-width="24"/>
+  <rect x="68" y="200" width="120" height="26" rx="13" fill="#FFFFFF"/>
+</svg>

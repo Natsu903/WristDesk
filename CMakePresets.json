@@ -1,0 +1,85 @@
+{
+  "version": 6,
+  "configurePresets": [
+    {
+      "name": "windows-x64",
+      "displayName": "Windows x64 (Ninja Multi-Config, MSVC)",
+      "generator": "Ninja Multi-Config",
+      "binaryDir": "${sourceDir}/out/build/windows-x64",
+      "cacheVariables": {
+        "CMAKE_CXX_STANDARD": "20",
+        "WRISTDESK_BUILD_TESTS": "ON",
+        "WRISTDESK_DEV_BUILD": "OFF"
+      }
+    },
+    {
+      "name": "windows-x64-dev",
+      "inherits": "windows-x64",
+      "displayName": "Windows x64 Dev AppKey (Isolated)",
+      "binaryDir": "${sourceDir}/out/build/windows-x64-dev",
+      "cacheVariables": {
+        "WRISTDESK_DEV_BUILD": "ON"
+      }
+    }
+  ],
+  "buildPresets": [
+    {
+      "name": "x64-debug",
+      "configurePreset": "windows-x64",
+      "configuration": "Debug"
+    },
+    {
+      "name": "x64-release",
+      "configurePreset": "windows-x64",
+      "configuration": "Release"
+    },
+    {
+      "name": "x64-dev-debug",
+      "configurePreset": "windows-x64-dev",
+      "configuration": "Debug"
+    },
+    {
+      "name": "x64-dev-release",
+      "configurePreset": "windows-x64-dev",
+      "configuration": "Release"
+    }
+  ],
+  "testPresets": [
+    {
+      "name": "x64-unit",
+      "configurePreset": "windows-x64",
+      "configuration": "Release",
+      "filter": {
+        "include": { "label": "unit" }
+      },
+      "output": { "outputOnFailure": true }
+    },
+    {
+      "name": "x64-contract",
+      "configurePreset": "windows-x64",
+      "configuration": "Release",
+      "filter": {
+        "include": { "label": "contract" }
+      },
+      "output": { "outputOnFailure": true }
+    },
+    {
+      "name": "x64-unit-debug",
+      "configurePreset": "windows-x64",
+      "configuration": "Debug",
+      "filter": {
+        "include": { "label": "unit" }
+      },
+      "output": { "outputOnFailure": true }
+    },
+    {
+      "name": "x64-contract-debug",
+      "configurePreset": "windows-x64",
+      "configuration": "Debug",
+      "filter": {
+        "include": { "label": "contract" }
+      },
+      "output": { "outputOnFailure": true }
+    }
+  ]
+}

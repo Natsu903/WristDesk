@@ -1,0 +1,9 @@
+RIME_PLUGINS=hchunhui/librime-lua lotem/librime-octagram rime/librime-predict 
+librime 
+1.18.0
+hchunhui/librime-lua 
+6da5d6c
+lotem/librime-octagram 
+57d18b9
+rime/librime-predict 
+920bd41

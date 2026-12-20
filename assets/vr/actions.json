@@ -1,0 +1,112 @@
+{
+  "default_bindings": [
+    {
+      "controller_type": "oculus_touch",
+      "binding_url": "bindings/oculus_touch.json"
+    },
+    {
+      "controller_type": "knuckles",
+      "binding_url": "bindings/knuckles.json"
+    },
+    {
+      "controller_type": "pico_controller",
+      "binding_url": "bindings/pico_controller.json"
+    }
+  ],
+  "actions": [
+    {
+      "name": "/actions/base/in/aim",
+      "type": "pose"
+    },
+    {
+      "name": "/actions/base/in/recall",
+      "type": "boolean"
+    },
+    {
+      "name": "/actions/panel/in/select",
+      "type": "boolean"
+    },
+    {
+      "name": "/actions/panel/in/select_value",
+      "type": "vector1"
+    },
+    {
+      "name": "/actions/panel/in/grab",
+      "type": "boolean"
+    },
+    {
+      "name": "/actions/panel/in/grab_value",
+      "type": "vector1"
+    },
+    {
+      "name": "/actions/panel/out/tick",
+      "type": "vibration"
+    },
+    {
+      "name": "/actions/scroll/in/axis",
+      "type": "vector2"
+    },
+    {
+      "name": "/actions/panel_aux/in/secondary",
+      "type": "boolean"
+    },
+    {
+      "name": "/actions/panel_aux/in/cancel",
+      "type": "boolean"
+    }
+  ],
+  "action_sets": [
+    {
+      "name": "/actions/base",
+      "usage": "leftright"
+    },
+    {
+      "name": "/actions/panel",
+      "usage": "leftright"
+    },
+    {
+      "name": "/actions/scroll",
+      "usage": "leftright"
+    },
+    {
+      "name": "/actions/panel_aux",
+      "usage": "leftright"
+    }
+  ],
+  "localization": [
+    {
+      "language_tag": "en_US",
+      "/actions/base": "WristDesk Base",
+      "/actions/base/in/aim": "Pointer Aim Pose",
+      "/actions/base/in/recall": "Recall Watch & Desktop (Hold)",
+      "/actions/panel": "WristDesk Panel Interaction",
+      "/actions/panel/in/select": "Select / Touch",
+      "/actions/panel/in/select_value": "Analog Select Trigger",
+      "/actions/panel/in/grab": "Grab / Move Window",
+      "/actions/panel/in/grab_value": "Analog Grip Grab",
+      "/actions/panel/out/tick": "Haptic Confirmation",
+      "/actions/scroll": "WristDesk Scroll & Push-Pull",
+      "/actions/scroll/in/axis": "Scroll / Push-Pull / Scale",
+      "/actions/panel_aux": "WristDesk Auxiliary Panel Actions",
+      "/actions/panel_aux/in/secondary": "Secondary Click / Cancel Calibration",
+      "/actions/panel_aux/in/cancel": "Cancel Grab / Clear Composition"
+    },
+    {
+      "language_tag": "zh_CN",
+      "/actions/base": "WristDesk 基础",
+      "/actions/base/in/aim": "指向姿态",
+      "/actions/base/in/recall": "召回腕表与桌面（长按）",
+      "/actions/panel": "WristDesk 面板交互",
+      "/actions/panel/in/select": "确认 / 触控",
+      "/actions/panel/in/select_value": "模拟扳机确认",
+      "/actions/panel/in/grab": "抓取 / 移动窗口",
+      "/actions/panel/in/grab_value": "模拟握持抓取",
+      "/actions/panel/out/tick": "确认震动反馈",
+      "/actions/scroll": "WristDesk 滚动与远近调节",
+      "/actions/scroll/in/axis": "滚动 / 远近 / 缩放",
+      "/actions/panel_aux": "WristDesk 面板辅助操作",
+      "/actions/panel_aux/in/secondary": "右键 / 取消校准",
+      "/actions/panel_aux/in/cancel": "取消抓取 / 清空组合"
+    }
+  ]
+}

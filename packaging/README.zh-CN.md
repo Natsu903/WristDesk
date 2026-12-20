@@ -1,0 +1,45 @@
+# WristDesk v1.1.0 使用说明
+
+**WristDesk** 是面向 SteamVR（含 PC 串流的 VRChat）的原生 Windows x64 桌面、VRChat OSC 聊天框与离线简体中文拼音键盘覆盖层工具。
+
+## v1.1.0 主要更新
+- **三语界面与安装向导**：支持 **简体中文 / 繁體中文 / English**，可在「设置 → 系统」实时切换并自动保存。
+- **VRChat OSC 聊天框一键直发（零冲突）**：键盘第 4 行一键切换「输到桌面 / VRC聊天」，含 144 字草稿编辑栏、光标移动、清空/发送/清空框、typing 状态同步与限流保稿。采用只发不收未绑定临时 UDP 套接字 + 被动只读 DNS-SD，绝不占用 `9000` / `9001` / `5353`，不启 OSCQuery 服务、不接触 `VRChat.exe` 进程，与 VRCFaceTracking / VRCOSC 等软件零冲突。支持在 `settings.json` 自定义 `vrcOscHost` / `vrcOscPort`。
+- **OVR Advanced Settings（OVRAS）兼容**：清空 `/actions/base` 默认键位（不再默认占用左 `Y` / Index `B`），精细拆分 `/actions/panel`、`/actions/scroll`、`/actions/panel_aux`，避免与 OVRAS 社区空间拖拽绑定冲突。
+- **交互与画质**：腕表与腕上预览支持 `0.45 m` 手臂自由拖动与就地吸附（修复腕上预览爆大屏问题）；设置页可实时调整帧率（`15–90 FPS`）与分辨率上限（`720p–4K`）；25 个 Lucide 矢量图标（新增 `message-square`、`send`）。
+- **无残留升级安装**：`WristDesk-1.1.0-Setup.exe` 会自动静默清理旧版本（含不同安装路径残留）再覆盖安装，同时保留 `%LOCALAPPDATA%\WristDesk\` 用户设置，不再出现双版本共存。
+
+## 快速上手
+1. 先启动 SteamVR（或确认通过 Steam Link / Virtual Desktop / Quest Link 经 SteamVR 运行）。
+2. 启动 `WristDesk.exe`（普通权限，无需管理员，无需安装驱动）。
+3. 默认仅启动左手腕表并处于隐藏/待机状态，**不会**自动开启桌面采集。
+4. 抬起左手腕面向眼睛，腕表亮起：
+   - **展开桌面 / 收起桌面**：打开或关闭空间桌面覆盖层。
+   - **中文键盘**：打开离线简体拼音键盘（依赖随包 `rime.dll` 与 `assets/ime/`；若缺失则自动降级为纯英文模式）；第 4 行可一键切换「输到桌面 / VRC聊天」。
+   - **腕上预览 / 返回腕表**：将桌面紧凑挂载在手腕附近，默认只看不操作，避免误点。
+   - **换手**：切换左手/右手佩戴，分别记住各自校准偏移。
+   - **召回**：将空间面板召回至当前视线前方（为兼容 OVRAS，已不再默认占用左 `Y` / Index `B`，可通过腕表、设置、托盘或 SteamVR Dashboard 召回，或自行映射按键）。
+   - **设置**：切换 佩戴 / 桌面 / 键盘 / 系统 四组设置（系统页支持简/繁/英三语切换）。
+5. **在窗口任意位置按住手柄腰部键（Grip）**移动 VR 面板（不会向电脑发送点击）；**在桌面内容区扣扳机**发送触控或鼠标操作。
+6. 任何时候都可通过系统托盘图标或 SteamVR Dashboard 中的 **WristDesk** 召回面板、打开设置或退出。
+
+## 诊断与实验工具
+- `WristDeskDiag.exe`：独立 Win32 输入诊断窗口，提供 3×3 靶点、滚动列表、可拖动方块、双输入框与事件日志。
+- `WristDeskSpikes.exe`：
+  - `WristDeskSpikes.exe --probe`：只读检测显示器、WGC、SteamVR、D3D11/D2D/DWrite 状态。
+  - `WristDeskSpikes.exe --test-ime`：离线测试 `librime` + `wristdesk_pinyin` 语料。
+  - `WristDeskSpikes.exe --p0a-card`：在 SteamVR 中展示 5 秒四角彩色校准卡后自动销毁。
+
+## 隐私与安全说明
+- 默认关闭随 SteamVR 自动启动，默认关闭个人词频学习。
+- 日志仅记录版本、错误码、资源尺寸与聚合性能指标，不记录按键序列、输入正文、候选词、窗口标题或截图。
+- OSC 聊天框发送采用未绑定临时 UDP 套接字 + 被动只读 DNS-SD，不监听端口，不接触 `VRChat.exe` 进程。
+- 配置文件位于 `%LOCALAPPDATA%\WristDesk\settings.json`（支持自定义 `vrcOscHost` / `vrcOscPort`）。
+
+## 卸载
+1. 若已开启“随 SteamVR 启动”，请先在设置中关闭并确认状态为“已关闭”。
+2. 通过 Windows「设置 → 应用 → 已安装的应用」或安装目录下的卸载程序卸载 **WristDesk**。
+3. 卸载向导可选择是否同时删除 `%LOCALAPPDATA%\WristDesk\` 中的个人配置与日志。
+
+## 开源许可
+第三方许可文本位于 `licenses/` 目录（OpenVR BSD-3-Clause、librime BSD-3-Clause、rime-pinyin-simp Apache-2.0、nlohmann/json MIT、Lucide Icons ISC）。

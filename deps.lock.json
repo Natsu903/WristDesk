@@ -1,0 +1,57 @@
+{
+  "schemaVersion": 1,
+  "generatedAt": "2026-12-20",
+  "platform": "windows-x64",
+  "dependencies": [
+    {
+      "name": "openvr",
+      "version": "v2.18.4",
+      "source": "https://github.com/ValveSoftware/openvr/archive/refs/tags/v2.18.4.zip",
+      "sizeBytes": 155730671,
+      "sha256": "7947ed12a4824cee23b65f1465354cee2499c001100beace855e53420dab4db9",
+      "license": "BSD-3-Clause",
+      "redistribute": [
+        "third_party/openvr/bin/win64/openvr_api.dll",
+        "third_party/openvr/LICENSE"
+      ]
+    },
+    {
+      "name": "nlohmann_json",
+      "version": "v3.12.0",
+      "source": "https://github.com/nlohmann/json/releases/download/v3.12.0/json.hpp",
+      "sizeBytes": 953436,
+      "sha256": "aaf127c04cb31c406e5b04a63f1ae89369fccde6d8fa7cdda1ed4f32dfc5de63",
+      "fwdSha256": "fb6aa70cbece087f37ab4685c182b287c53be54f785f981b9db9d30d2d028b37",
+      "license": "MIT",
+      "redistribute": [
+        "third_party/nlohmann_json/LICENSE.MIT"
+      ]
+    },
+    {
+      "name": "librime",
+      "version": "1.18.0",
+      "asset": "rime-1.18.0-Windows-msvc-x64.7z",
+      "source": "https://github.com/rime/librime/releases/download/1.18.0/rime-1.18.0-Windows-msvc-x64.7z",
+      "sizeBytes": 8053242,
+      "sha256": "a10f0adabbe4aff889ce9555f9ebea9857d2ce565e25246efe9c9d878d3cbad7",
+      "license": "BSD-3-Clause",
+      "redistribute": [
+        "third_party/librime/dist/lib/rime.dll",
+        "third_party/librime/LICENSE"
+      ]
+    },
+    {
+      "name": "rime-pinyin-simp",
+      "commit": "615f87326eb3a03bc529c1e0c63b2f6bd30fa456",
+      "source": "https://github.com/rime/rime-pinyin-simp/archive/615f87326eb3a03bc529c1e0c63b2f6bd30fa456.zip",
+      "sizeBytes": 546185,
+      "sha256": "b5b745d035954de1fa3640210e9247043b8b75c6b3b4a0d929fb2d461ff01ec2",
+      "license": "Apache-2.0",
+      "redistribute": [
+        "assets/ime/pinyin_simp.dict.yaml",
+        "third_party/pinyin_simp/LICENSE",
+        "third_party/pinyin_simp/AUTHORS"
+      ]
+    }
+  ]
+}
