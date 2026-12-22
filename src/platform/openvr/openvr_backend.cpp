@@ -1,9 +1,23 @@
 #include "platform/openvr/openvr_backend.hpp"
 
 #include <openvr.h>
+#include <nlohmann/json.hpp>
+
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#include <windows.h>
+#include <tlhelp32.h>
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
+#include <cwctype>
+#include <fstream>
+#include <thread>
+#include <unordered_set>
+
+#include "platform/win32/win32_utils.hpp"
 
 namespace wd::platform {
 
@@ -711,11 +725,408 @@ void SteamVrActions::triggerHaptic(domain::Hand hand, float durationSec, float f
   vr::VRInput()->TriggerHapticVibrationAction(actTick_, 0.0f, durationSec, frequencyHz, amplitude, src);
 }
 
+namespace {
+
+std::wstring normalizePathKeyLower(const std::string& utf8Path) {
+  if (utf8Path.empty()) return {};
+  std::filesystem::path p(utf8ToWide(utf8Path));
+  std::error_code ec;
+  auto canonical = std::filesystem::weakly_canonical(p, ec);
+  std::wstring norm = (!ec && !canonical.empty()) ? canonical.wstring() : p.lexically_normal().wstring();
+  for (auto& ch : norm) {
+    if (ch == L'/') ch = L'\\';
+    ch = static_cast<wchar_t>(std::towlower(ch));
+  }
+  while (norm.size() > 3 && norm.back() == L'\\') {
+    norm.pop_back();
+  }
+  return norm;
+}
+
+bool samePathCaseInsensitive(const std::string& a, const std::string& b) {
+  const auto ka = normalizePathKeyLower(a);
+  const auto kb = normalizePathKeyLower(b);
+  return !ka.empty() && ka == kb;
+}
+
+bool manifestFileDefinesAppKey(const std::filesystem::path& manifestPath, const std::string& appKey) {
+  std::ifstream ifs(manifestPath, std::ios::binary);
+  if (!ifs.is_open()) return false;
+  std::string raw((std::istreambuf_iterator<char>(ifs)), std::istreambuf_iterator<char>());
+  const auto j = nlohmann::json::parse(raw, nullptr, false);
+  if (j.is_discarded() || !j.is_object()) return false;
+  const auto appsIt = j.find("applications");
+  if (appsIt == j.end() || !appsIt->is_array()) return false;
+  for (const auto& entry : *appsIt) {
+    if (!entry.is_object()) continue;
+    const auto keyIt = entry.find("app_key");
+    if (keyIt != entry.end() && keyIt->is_string() && keyIt->get<std::string>() == appKey) {
+      return true;
+    }
+  }
+  return false;
+}
+
+std::vector<std::filesystem::path> discoverSteamVrConfigDirs() {
+  std::vector<std::filesystem::path> out;
+  std::unordered_set<std::wstring> seen;
+  auto pushUnique = [&](const std::filesystem::path& dir) {
+    if (dir.empty()) return;
+    std::error_code ec;
+    if (!std::filesystem::is_directory(dir, ec)) return;
+    const auto key = normalizePathKeyLower(wideToUtf8(dir.wstring()));
+    if (!key.empty() && seen.insert(key).second) {
+      out.push_back(dir);
+    }
+  };
+
+  // 1. Official OpenVR path registry: %LOCALAPPDATA%\openvr\openvrpaths.vrpath
+  const auto vrpathFile = localAppDataDir(L"openvr") / L"openvrpaths.vrpath";
+  {
+    std::ifstream ifs(vrpathFile, std::ios::binary);
+    if (ifs.is_open()) {
+      std::string raw((std::istreambuf_iterator<char>(ifs)), std::istreambuf_iterator<char>());
+      const auto j = nlohmann::json::parse(raw, nullptr, false);
+      if (!j.is_discarded() && j.is_object()) {
+        const auto cfgIt = j.find("config");
+        if (cfgIt != j.end() && cfgIt->is_array()) {
+          for (const auto& dirVal : *cfgIt) {
+            if (!dirVal.is_string()) continue;
+            pushUnique(std::filesystem::path(utf8ToWide(dirVal.get<std::string>())));
+          }
+        }
+      }
+    }
+  }
+
+  // 2. Fallback: HKCU\Software\Valve\Steam -> SteamPath\config
+  HKEY hKey = nullptr;
+  if (RegOpenKeyExW(HKEY_CURRENT_USER, L"Software\\Valve\\Steam", 0, KEY_READ, &hKey) == ERROR_SUCCESS) {
+    wchar_t buf[1024]{};
+    DWORD bytes = sizeof(buf) - sizeof(wchar_t);
+    DWORD type = 0;
+    if (RegQueryValueExW(hKey, L"SteamPath", nullptr, &type, reinterpret_cast<LPBYTE>(buf), &bytes) == ERROR_SUCCESS &&
+        (type == REG_SZ || type == REG_EXPAND_SZ)) {
+      pushUnique(std::filesystem::path(buf) / L"config");
+    }
+    RegCloseKey(hKey);
+  }
+
+  return out;
+}
+
+std::vector<std::filesystem::path> discoverSteamVrAppConfigPaths() {
+  std::vector<std::filesystem::path> out;
+  for (const auto& dir : discoverSteamVrConfigDirs()) {
+    const auto cfg = dir / L"appconfig.json";
+    std::error_code ec;
+    if (std::filesystem::is_regular_file(cfg, ec)) {
+      out.push_back(cfg);
+    }
+  }
+  return out;
+}
+
+std::optional<bool> readSteamVrAutoLaunchAnyDir(const std::string& appKey) {
+  for (const auto& dir : discoverSteamVrConfigDirs()) {
+    if (auto val = readSteamVrAutoLaunchFromConfigDir(dir, appKey)) {
+      return val;
+    }
+  }
+  return std::nullopt;
+}
+
+bool isProcessRunningByName(const wchar_t* exeName) {
+  HANDLE snap = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
+  if (snap == INVALID_HANDLE_VALUE) return false;
+  PROCESSENTRY32W pe{};
+  pe.dwSize = sizeof(pe);
+  bool found = false;
+  if (Process32FirstW(snap, &pe)) {
+    do {
+      if (_wcsicmp(pe.szExeFile, exeName) == 0) {
+        found = true;
+        break;
+      }
+    } while (Process32NextW(snap, &pe));
+  }
+  CloseHandle(snap);
+  return found;
+}
+
+void removeManifestBestEffort(const std::string& manifestPath) {
+  if (manifestPath.empty() || !vr::VRApplications()) return;
+  const auto err = vr::VRApplications()->RemoveApplicationManifest(manifestPath.c_str());
+  if (err == vr::VRApplicationError_None) return;
+
+  // Try alternate path separator form in case OpenVR stored slashes differently.
+  std::string alt = manifestPath;
+  if (alt.find('\\') != std::string::npos) {
+    std::replace(alt.begin(), alt.end(), '\\', '/');
+  } else if (alt.find('/') != std::string::npos) {
+    std::replace(alt.begin(), alt.end(), '/', '\\');
+  }
+  if (alt != manifestPath) {
+    vr::VRApplications()->RemoveApplicationManifest(alt.c_str());
+  }
+}
+
+std::string getRegisteredWorkingDir(const std::string& appKey) {
+  if (!vr::VRApplications()) return {};
+  char buf[1024]{};
+  vr::EVRApplicationError err = vr::VRApplicationError_None;
+  const uint32_t len = vr::VRApplications()->GetApplicationPropertyString(
+      appKey.c_str(), vr::VRApplicationProperty_WorkingDirectory_String, buf, sizeof(buf), &err);
+  if (err != vr::VRApplicationError_None || len == 0) return {};
+  return std::string(buf);
+}
+
+}  // namespace
+
+SteamVrManifestMatches findManifestEntriesInAppConfig(
+    const std::filesystem::path& appConfigJsonPath,
+    const std::string& targetManifestAbsPath,
+    const std::string& appKey) {
+  SteamVrManifestMatches result{};
+  std::ifstream ifs(appConfigJsonPath, std::ios::binary);
+  if (!ifs.is_open()) return result;
+
+  std::string raw((std::istreambuf_iterator<char>(ifs)), std::istreambuf_iterator<char>());
+  const auto j = nlohmann::json::parse(raw, nullptr, false);
+  if (j.is_discarded() || !j.is_object()) return result;
+
+  const auto listIt = j.find("manifest_paths");
+  if (listIt == j.end() || !listIt->is_array()) return result;
+
+  for (const auto& item : *listIt) {
+    if (!item.is_string()) continue;
+    const std::string entry = item.get<std::string>();
+    if (entry.empty()) continue;
+
+    if (samePathCaseInsensitive(entry, targetManifestAbsPath)) {
+      result.matchingTargetPaths.push_back(entry);
+      continue;
+    }
+
+    const std::filesystem::path entryPath(utf8ToWide(entry));
+    std::error_code ec;
+    if (std::filesystem::is_regular_file(entryPath, ec)) {
+      if (manifestFileDefinesAppKey(entryPath, appKey)) {
+        result.staleManifestPaths.push_back(entry);
+      }
+    } else if (appKey == "org.wristdesk.overlay") {
+      // Clean up orphaned/deleted wristdesk.vrmanifest entries pointing to moved folders.
+      std::wstring fname = entryPath.filename().wstring();
+      for (auto& ch : fname) ch = static_cast<wchar_t>(std::towlower(ch));
+      if (fname == L"wristdesk.vrmanifest") {
+        result.staleManifestPaths.push_back(entry);
+      }
+    }
+  }
+  return result;
+}
+
+std::optional<bool> readSteamVrAutoLaunchFromConfigDir(
+    const std::filesystem::path& steamConfigDir,
+    const std::string& appKey) {
+  if (steamConfigDir.empty() || appKey.empty()) return std::nullopt;
+  const auto cfgPath = steamConfigDir / L"vrappconfig" / utf8ToWide(appKey + ".vrappconfig");
+  std::ifstream ifs(cfgPath, std::ios::binary);
+  if (!ifs.is_open()) return std::nullopt;
+  std::string raw((std::istreambuf_iterator<char>(ifs)), std::istreambuf_iterator<char>());
+  const auto j = nlohmann::json::parse(raw, nullptr, false);
+  if (j.is_discarded() || !j.is_object()) return std::nullopt;
+  const auto it = j.find("autolaunch");
+  if (it != j.end() && it->is_boolean()) {
+    return it->get<bool>();
+  }
+  return std::nullopt;
+}
+
+bool cleanupSteamVrRegistrationInConfigDir(
+    const std::filesystem::path& steamConfigDir,
+    const std::string& targetManifestAbsPath,
+    const std::string& appKey) {
+  if (steamConfigDir.empty() || appKey.empty()) return false;
+  bool anyChanged = false;
+  std::error_code ec;
+
+  // 1. Delete `<steamConfigDir>/vrappconfig/<appKey>.vrappconfig` to clear SteamVR auto-launch.
+  const auto vrAppCfg = steamConfigDir / L"vrappconfig" / utf8ToWide(appKey + ".vrappconfig");
+  if (std::filesystem::exists(vrAppCfg, ec)) {
+    if (std::filesystem::remove(vrAppCfg, ec)) {
+      anyChanged = true;
+    }
+  }
+
+  // 2. Remove matching `appKey` manifest entries from `<steamConfigDir>/appconfig.json`.
+  const auto appCfgPath = steamConfigDir / L"appconfig.json";
+  std::ifstream ifs(appCfgPath, std::ios::binary);
+  if (!ifs.is_open()) return anyChanged;
+
+  std::string raw((std::istreambuf_iterator<char>(ifs)), std::istreambuf_iterator<char>());
+  ifs.close();
+  auto j = nlohmann::json::parse(raw, nullptr, false);
+  if (j.is_discarded() || !j.is_object()) return anyChanged;
+
+  auto listIt = j.find("manifest_paths");
+  if (listIt == j.end() || !listIt->is_array()) return anyChanged;
+
+  nlohmann::json filtered = nlohmann::json::array();
+  bool removedAny = false;
+  for (const auto& item : *listIt) {
+    if (!item.is_string()) {
+      filtered.push_back(item);
+      continue;
+    }
+    const std::string entry = item.get<std::string>();
+    bool shouldRemove = false;
+    if (!targetManifestAbsPath.empty() && samePathCaseInsensitive(entry, targetManifestAbsPath)) {
+      shouldRemove = true;
+    } else {
+      const std::filesystem::path entryPath(utf8ToWide(entry));
+      std::error_code fec;
+      if (std::filesystem::is_regular_file(entryPath, fec)) {
+        if (manifestFileDefinesAppKey(entryPath, appKey)) {
+          shouldRemove = true;
+        }
+      } else if (appKey == "org.wristdesk.overlay") {
+        std::wstring fname = entryPath.filename().wstring();
+        for (auto& ch : fname) ch = static_cast<wchar_t>(std::towlower(ch));
+        if (fname == L"wristdesk.vrmanifest") {
+          shouldRemove = true;
+        }
+      }
+    }
+    if (shouldRemove) {
+      removedAny = true;
+    } else {
+      filtered.push_back(item);
+    }
+  }
+
+  if (removedAny) {
+    j["manifest_paths"] = std::move(filtered);
+    const std::string updated = j.dump(3) + "\n";
+    auto tmpPath = appCfgPath;
+    tmpPath += L".wristdesk.tmp";
+    {
+      std::ofstream ofs(tmpPath, std::ios::binary | std::ios::trunc);
+      if (ofs.is_open()) {
+        ofs.write(updated.data(), static_cast<std::streamsize>(updated.size()));
+        ofs.flush();
+      }
+    }
+    if (MoveFileExW(tmpPath.c_str(), appCfgPath.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) {
+      anyChanged = true;
+    } else {
+      std::filesystem::remove(tmpPath, ec);
+    }
+  }
+  return anyChanged;
+}
+
+void unregisterSteamVrApplicationOnUninstall(
+    const std::string& manifestAbsPath,
+    const std::string& appKey) {
+  if (appKey.empty()) return;
+
+  // 1. If SteamVR (vrserver.exe) is currently running, unregister via OpenVR Utility API first
+  //    so vrserver updates its in-memory state immediately (never starts SteamVR if not running!).
+  if (isProcessRunningByName(L"vrserver.exe") && vr::VR_IsRuntimeInstalled()) {
+    vr::EVRInitError initErr = vr::VRInitError_None;
+    vr::VR_Init(&initErr, vr::VRApplication_Utility);
+    if (initErr == vr::VRInitError_None && vr::VRApplications()) {
+      vr::VRApplications()->SetApplicationAutoLaunch(appKey.c_str(), false);
+
+      std::vector<std::string> toRemove;
+      std::unordered_set<std::wstring> seen;
+      auto pushRemove = [&](const std::string& p) {
+        if (p.empty()) return;
+        const auto k = normalizePathKeyLower(p);
+        if (!k.empty() && seen.insert(k).second) toRemove.push_back(p);
+      };
+
+      pushRemove(manifestAbsPath);
+      for (const auto& appCfg : discoverSteamVrAppConfigPaths()) {
+        const auto m = findManifestEntriesInAppConfig(appCfg, manifestAbsPath, appKey);
+        for (const auto& s : m.staleManifestPaths) pushRemove(s);
+        for (const auto& t : m.matchingTargetPaths) pushRemove(t);
+      }
+      for (const auto& p : toRemove) {
+        removeManifestBestEffort(p);
+      }
+      vr::VR_Shutdown();
+    }
+  }
+
+  // 2. Always clean up vrappconfig/<appKey>.vrappconfig & appconfig.json on disk
+  //    (handles uninstalls while SteamVR is closed, and ensures zero lingering entries).
+  for (const auto& dir : discoverSteamVrConfigDirs()) {
+    cleanupSteamVrRegistrationInConfigDir(dir, manifestAbsPath, appKey);
+  }
+}
+
 domain::VoidResult OpenVrAppRegistration::ensureRegistered(
     const std::string& manifestAbsPath, const std::string& appKey) {
   if (!vr::VRApplications()) {
     return domain::Error::make(domain::ErrorDomain::Runtime, "reg.no_runtime");
   }
+
+  std::vector<std::string> stalePaths;
+  std::vector<std::string> targetAliases;
+  std::unordered_set<std::wstring> seenStale;
+  std::unordered_set<std::wstring> seenTarget;
+
+  auto addStale = [&](const std::string& path) {
+    if (path.empty() || samePathCaseInsensitive(path, manifestAbsPath)) return;
+    const auto key = normalizePathKeyLower(path);
+    if (!key.empty() && seenStale.insert(key).second) {
+      stalePaths.push_back(path);
+    }
+  };
+  auto addTargetAlias = [&](const std::string& path) {
+    if (path.empty()) return;
+    const auto key = normalizePathKeyLower(path);
+    if (!key.empty() && seenTarget.insert(key).second) {
+      targetAliases.push_back(path);
+    }
+  };
+
+  // 1. Collect stale/duplicate manifest entries from SteamVR's appconfig.json (read-only).
+  for (const auto& appCfg : discoverSteamVrAppConfigPaths()) {
+    const auto matches = findManifestEntriesInAppConfig(appCfg, manifestAbsPath, appKey);
+    for (const auto& s : matches.staleManifestPaths) addStale(s);
+    for (const auto& t : matches.matchingTargetPaths) addTargetAlias(t);
+  }
+
+  // 2. Also derive candidate old manifest path from OpenVR's currently registered BinaryPath / WorkingDirectory.
+  const std::string regBin = getRegisteredBinaryPath(appKey);
+  if (!regBin.empty()) {
+    const auto derived = std::filesystem::path(utf8ToWide(regBin)).parent_path() / L"wristdesk.vrmanifest";
+    addStale(wideToUtf8(derived.wstring()));
+  }
+  const std::string regWorkDir = getRegisteredWorkingDir(appKey);
+  if (!regWorkDir.empty()) {
+    const auto derived = std::filesystem::path(utf8ToWide(regWorkDir)) / L"wristdesk.vrmanifest";
+    addStale(wideToUtf8(derived.wstring()));
+  }
+
+  // 3. Remove all stale manifests first so SteamVR no longer resolves `appKey` to an older path.
+  for (const auto& stale : stalePaths) {
+    removeManifestBestEffort(stale);
+  }
+
+  // 4. Cycle target manifest removal if it was already registered (or appKey still cached) so
+  //    SteamVR freshly reloads `appKey` from `manifestAbsPath` without requiring a SteamVR restart.
+  const bool hadExistingTarget = !targetAliases.empty();
+  for (const auto& alias : targetAliases) {
+    removeManifestBestEffort(alias);
+  }
+  if (!hadExistingTarget && vr::VRApplications()->IsApplicationInstalled(appKey.c_str())) {
+    removeManifestBestEffort(manifestAbsPath);
+  }
+
   const auto err = vr::VRApplications()->AddApplicationManifest(manifestAbsPath.c_str(), false);
   if (err != vr::VRApplicationError_None) {
     return domain::Error::make(
@@ -724,6 +1135,8 @@ domain::VoidResult OpenVrAppRegistration::ensureRegistered(
   if (!vr::VRApplications()->IsApplicationInstalled(appKey.c_str())) {
     return domain::Error::make(domain::ErrorDomain::Runtime, "reg.verify_failed");
   }
+  // Re-bind the running process to the freshly registered appKey entry.
+  vr::VRApplications()->IdentifyApplication(/*unProcessId=*/0, appKey.c_str());
   return domain::okVoid();
 }
 
@@ -740,9 +1153,32 @@ bool OpenVrAppRegistration::isDashboardOverlayProperty(const std::string& appKey
   return err == vr::VRApplicationError_None && isDash;
 }
 
+bool OpenVrAppRegistration::hasBuiltinSource(const std::string& appKey) const {
+  if (!vr::VRApplications()) return false;
+  char buf[128]{};
+  vr::EVRApplicationError err = vr::VRApplicationError_None;
+  const uint32_t len = vr::VRApplications()->GetApplicationPropertyString(
+      appKey.c_str(), vr::VRApplicationProperty_Source_String, buf, sizeof(buf), &err);
+  return err == vr::VRApplicationError_None && len > 0 && _stricmp(buf, "builtin") == 0;
+}
+
 bool OpenVrAppRegistration::getAutoLaunch(const std::string& appKey) const {
   if (!vr::VRApplications()) return false;
-  return vr::VRApplications()->GetApplicationAutoLaunch(appKey.c_str());
+  if (vr::VRApplications()->GetApplicationAutoLaunch(appKey.c_str())) {
+    // Cross-check disk vrappconfig in case runtime cache is lagging behind a recent disable.
+    if (auto diskVal = readSteamVrAutoLaunchAnyDir(appKey)) {
+      return *diskVal;
+    }
+    return true;
+  }
+  // SteamVR's client cache frequently returns false immediately after AddApplicationManifest
+  // even when SetApplicationAutoLaunch succeeded and persisted autolaunch=true to vrappconfig.
+  if (isRegistered(appKey)) {
+    if (auto diskVal = readSteamVrAutoLaunchAnyDir(appKey)) {
+      return *diskVal;
+    }
+  }
+  return false;
 }
 
 domain::VoidResult OpenVrAppRegistration::setAutoLaunch(const std::string& appKey, bool enable) {
@@ -757,11 +1193,17 @@ domain::VoidResult OpenVrAppRegistration::setAutoLaunch(const std::string& appKe
     return domain::Error::make(
         domain::ErrorDomain::Runtime, "reg.set_autolaunch_failed", static_cast<std::int32_t>(err));
   }
-  // Read back actual state from runtime (spec 15.3.3).
-  if (getAutoLaunch(appKey) != enable) {
-    return domain::Error::make(domain::ErrorDomain::Runtime, "reg.autolaunch_mismatch");
+  // Read back actual state from runtime (with brief retry for vrclient IPC sync) and disk vrappconfig.
+  for (int attempt = 0; attempt < 10; ++attempt) {
+    if (vr::VRApplications()->GetApplicationAutoLaunch(appKey.c_str()) == enable) {
+      return domain::okVoid();
+    }
+    if (auto diskVal = readSteamVrAutoLaunchAnyDir(appKey); diskVal && *diskVal == enable) {
+      return domain::okVoid();
+    }
+    std::this_thread::sleep_for(std::chrono::milliseconds(15));
   }
-  return domain::okVoid();
+  return domain::Error::make(domain::ErrorDomain::Runtime, "reg.autolaunch_mismatch");
 }
 
 domain::VoidResult OpenVrAppRegistration::removeRegistration(const std::string& manifestAbsPath) {

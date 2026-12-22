@@ -132,7 +132,7 @@ struct SettingsViewModel {
   bool rightHandBound{false};
   bool ledgerEmpty{true};
   std::string lastErrorId;
-  std::string versionText{"1.1.0"};
+  std::string versionText{"1.2.0"};
   bool confirmClearLearnOpen{false};
   bool suspended{false};
   bool isDashboard{false};

@@ -1,13 +1,14 @@
-# WristDesk v1.1.0 使用说明
+# WristDesk v1.2.0 使用说明
 
 **WristDesk** 是面向 SteamVR（含 PC 串流的 VRChat）的原生 Windows x64 桌面、VRChat OSC 聊天框与离线简体中文拼音键盘覆盖层工具。
 
-## v1.1.0 主要更新
+## v1.2.0 主要更新
+- **修复随 SteamVR 启动与路径修复注册**：`wristdesk.vrmanifest` 补齐 `"source": "builtin"` 及多语描述；点击「修复注册 / 开启自启」会自动从 SteamVR `appconfig.json` 清除旧路径清单并重新加载当前安装目录清单。
 - **三语界面与安装向导**：支持 **简体中文 / 繁體中文 / English**，可在「设置 → 系统」实时切换并自动保存。
 - **VRChat OSC 聊天框一键直发（零冲突）**：键盘第 4 行一键切换「输到桌面 / VRC聊天」，含 144 字草稿编辑栏、光标移动、清空/发送/清空框、typing 状态同步与限流保稿。采用只发不收未绑定临时 UDP 套接字 + 被动只读 DNS-SD，绝不占用 `9000` / `9001` / `5353`，不启 OSCQuery 服务、不接触 `VRChat.exe` 进程，与 VRCFaceTracking / VRCOSC 等软件零冲突。支持在 `settings.json` 自定义 `vrcOscHost` / `vrcOscPort`。
 - **OVR Advanced Settings（OVRAS）兼容**：清空 `/actions/base` 默认键位（不再默认占用左 `Y` / Index `B`），精细拆分 `/actions/panel`、`/actions/scroll`、`/actions/panel_aux`，避免与 OVRAS 社区空间拖拽绑定冲突。
 - **交互与画质**：腕表与腕上预览支持 `0.45 m` 手臂自由拖动与就地吸附（修复腕上预览爆大屏问题）；设置页可实时调整帧率（`15–90 FPS`）与分辨率上限（`720p–4K`）；25 个 Lucide 矢量图标（新增 `message-square`、`send`）。
-- **无残留升级安装**：`WristDesk-1.1.0-Setup.exe` 会自动静默清理旧版本（含不同安装路径残留）再覆盖安装，同时保留 `%LOCALAPPDATA%\WristDesk\` 用户设置，不再出现双版本共存。
+- **无残留升级安装**：`WristDesk-1.2.0-Setup.exe` 会自动静默清理旧版本（含不同安装路径残留）再覆盖安装，同时保留 `%LOCALAPPDATA%\WristDesk\` 用户设置，不再出现双版本共存。
 
 ## 快速上手
 1. 先启动 SteamVR（或确认通过 Steam Link / Virtual Desktop / Quest Link 经 SteamVR 运行）。
@@ -37,9 +38,8 @@
 - 配置文件位于 `%LOCALAPPDATA%\WristDesk\settings.json`（支持自定义 `vrcOscHost` / `vrcOscPort`）。
 
 ## 卸载
-1. 若已开启“随 SteamVR 启动”，请先在设置中关闭并确认状态为“已关闭”。
-2. 通过 Windows「设置 → 应用 → 已安装的应用」或安装目录下的卸载程序卸载 **WristDesk**。
-3. 卸载向导可选择是否同时删除 `%LOCALAPPDATA%\WristDesk\` 中的个人配置与日志。
+1. 通过 Windows「设置 → 应用 → 已安装的应用」或安装目录下的卸载程序卸载 **WristDesk**（卸载程序会自动移除 SteamVR 开机自启动与清单注册）。
+2. 卸载向导可选择是否同时删除 `%LOCALAPPDATA%\WristDesk\` 中的个人配置与日志。
 
 ## 开源许可
 第三方许可文本位于 `licenses/` 目录（OpenVR BSD-3-Clause、librime BSD-3-Clause、rime-pinyin-simp Apache-2.0、nlohmann/json MIT、Lucide Icons ISC）。

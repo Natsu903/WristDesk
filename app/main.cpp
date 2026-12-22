@@ -364,11 +364,14 @@ class WristDeskApp {
 
   static bool pathsEqualCaseInsensitive(const std::string& a, const std::string& b) {
     if (a.empty() || b.empty()) return false;
-    std::error_code ec;
-    const auto pa = std::filesystem::weakly_canonical(std::filesystem::path(wd::platform::utf8ToWide(a)), ec);
-    const auto pb = std::filesystem::weakly_canonical(std::filesystem::path(wd::platform::utf8ToWide(b)), ec);
-    if (!ec) return _wcsicmp(pa.c_str(), pb.c_str()) == 0;
-    return _stricmp(a.c_str(), b.c_str()) == 0;
+    std::error_code ecA, ecB;
+    const auto rawA = std::filesystem::path(wd::platform::utf8ToWide(a));
+    const auto rawB = std::filesystem::path(wd::platform::utf8ToWide(b));
+    const auto pa = std::filesystem::weakly_canonical(rawA, ecA);
+    const auto pb = std::filesystem::weakly_canonical(rawB, ecB);
+    const auto normA = (!ecA && !pa.empty()) ? pa.wstring() : rawA.lexically_normal().wstring();
+    const auto normB = (!ecB && !pb.empty()) ? pb.wstring() : rawB.lexically_normal().wstring();
+    return _wcsicmp(normA.c_str(), normB.c_str()) == 0;
   }
 
   void refreshRegistrationStatus() {
@@ -1481,7 +1484,9 @@ class WristDeskApp {
           const bool needRepair = usedTemporaryManifest_ ||
                                   regPathMismatch_ ||
                                   !appReg_.isRegistered(WRISTDESK_APP_KEY) ||
-                                  !appReg_.isDashboardOverlayProperty(WRISTDESK_APP_KEY);
+                                  !appReg_.isDashboardOverlayProperty(WRISTDESK_APP_KEY) ||
+                                  !appReg_.hasBuiltinSource(WRISTDESK_APP_KEY);
+          const bool wantEnable = needRepair ? true : !autoLaunchActual_;
           if (needRepair) {
             auto rr = appReg_.ensureRegistered(manifestPath_, WRISTDESK_APP_KEY);
             if (!rr) {
@@ -1502,12 +1507,17 @@ class WristDeskApp {
           }
           refreshRegistrationStatus();
           if (autoLaunchAvailable_) {
-            const bool next = needRepair ? true : !autoLaunchActual_;
+            const bool next = wantEnable;
             auto sr = appReg_.setAutoLaunch(WRISTDESK_APP_KEY, next);
             if (sr) {
               autoLaunchActual_ = appReg_.getAutoLaunch(WRISTDESK_APP_KEY);
               regStatusText_ = autoLaunchActual_ ? "enabled" : "disabled";
-              if (lastErrorId_ == "reg.path_mismatch") lastErrorId_.clear();
+              if (lastErrorId_ == "reg.path_mismatch" ||
+                  lastErrorId_ == "reg.add_manifest_failed" ||
+                  lastErrorId_ == "reg.set_autolaunch_failed" ||
+                  lastErrorId_ == "reg.autolaunch_mismatch") {
+                lastErrorId_.clear();
+              }
             } else {
               lastErrorId_ = sr.error().messageId;
               regStatusText_ = "action_failed";
@@ -3242,7 +3252,15 @@ class WristDeskApp {
 
 }  // namespace
 
-int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
+int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR lpCmdLine, int) {
+  if (lpCmdLine && wcsstr(lpCmdLine, L"--unregister-steamvr") != nullptr) {
+    const auto exeDir = wd::platform::executableDir();
+    const std::string manifestPath =
+        wd::platform::wideToUtf8((exeDir / L"wristdesk.vrmanifest").wstring());
+    wd::platform::unregisterSteamVrApplicationOnUninstall(manifestPath, WRISTDESK_APP_KEY);
+    return 0;
+  }
+
   wd::platform::SingleInstanceGuard guard(WRISTDESK_MUTEX_NAME);
   if (!guard.isPrimary()) {
     const UINT actMsg = RegisterWindowMessageW(WRISTDESK_ACTIVATE_MSG);

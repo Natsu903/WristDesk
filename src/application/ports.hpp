@@ -138,6 +138,7 @@ struct IAppRegistration {
   virtual domain::VoidResult ensureRegistered(const std::string& manifestAbsPath, const std::string& appKey) = 0;
   virtual bool isRegistered(const std::string& appKey) const = 0;
   virtual bool isDashboardOverlayProperty(const std::string& appKey) const = 0;
+  virtual bool hasBuiltinSource(const std::string& /*appKey*/) const { return true; }
   virtual bool getAutoLaunch(const std::string& appKey) const = 0;
   virtual domain::VoidResult setAutoLaunch(const std::string& appKey, bool enable) = 0;
   virtual domain::VoidResult removeRegistration(const std::string& manifestAbsPath) = 0;

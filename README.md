@@ -9,7 +9,7 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/Version-v1.1.0-0A84FF?style=flat-square" alt="v1.1.0" />
+  <img src="https://img.shields.io/badge/Version-v1.2.0-0A84FF?style=flat-square" alt="v1.2.0" />
   <img src="https://img.shields.io/badge/Platform-Windows%20x64-0A84FF?style=flat-square" alt="Windows x64" />
   <img src="https://img.shields.io/badge/Runtime-SteamVR%20%2F%20OpenVR-1C1C1E?style=flat-square" alt="SteamVR" />
   <img src="https://img.shields.io/badge/C%2B%2B-20%20%7C%20Direct3D%2011-0A84FF?style=flat-square" alt="C++20" />
@@ -28,7 +28,7 @@
 
 ---
 
-## 能做到的事（v1.1.0）
+## 能做到的事（v1.2.0）
 
 - **三语界面切换**
   - 支持**简体中文 / 繁體中文 / English**，可在「设置 → 系统」实时切换并自动保存；安装向导同样支持简/繁/英三语。
@@ -60,7 +60,7 @@
   - 轻量动效（静止状态零重绘），尽量减少对 VR 帧率的影响。
 - **系统集成与精简系统页**
   - 集成 SteamVR Dashboard 入口（**WristDesk**）与 Windows 系统托盘菜单。
-  - 支持在设置中手动开启/关闭「随 SteamVR 启动」（默认关闭），并可自动检测路径变更提供「修复注册」；精简系统页保持界面清爽。
+  - 支持在设置中手动开启/关闭「随 SteamVR 启动」（默认关闭，v1.2.0 已补齐 `"source": "builtin"` 清单标识并在「修复注册 / 开启自启」时自动清理旧路径残留并刷新清单）；精简系统页保持界面清爽。
 
 ---
 
@@ -76,14 +76,14 @@
 
 ### 方式一：安装包安装（推荐）
 
-1. 前往 GitHub [Releases](../../releases) 页面下载最新的 **`WristDesk-1.1.0-Setup.exe`**。
+1. 前往 GitHub [Releases](../../releases) 页面下载最新的 **`WristDesk-1.2.0-Setup.exe`**。
 2. 双击运行安装向导，选择语言（简体中文 / 繁體中文 / English），按提示选择安装目录及是否创建桌面快捷方式（安装包已内置 Visual C++ 运行库 `vc_redist.x64.exe`，缺失时会自动静默安装）。
-3. **自动升级清理**：`WristDesk-1.1.0-Setup.exe` 在安装前会自动静默清理旧版本（含不同安装路径与旧版注册表残留），再干净覆盖安装，并完整保留 `%LOCALAPPDATA%\WristDesk\` 中的用户配置，不再出现双版本共存。
+3. **自动升级清理**：`WristDesk-1.2.0-Setup.exe` 在安装前会自动静默清理旧版本（含不同安装路径与旧版注册表残留），再干净覆盖安装，并完整保留 `%LOCALAPPDATA%\WristDesk\` 中的用户配置，不再出现双版本共存。
 4. 先启动 **SteamVR**，再从桌面/开始菜单启动 **WristDesk**。
 
 ### 方式二：从源码编译
 
-下载 **`WristDesk-1.1.0-source.zip`** 或克隆仓库。源码包已精简保留了 Windows x64 编译所需的最小第三方依赖（`OpenVR`、`librime`、`nlohmann_json`、`rime-pinyin-simp`），无需额外下载即可直接构建。
+下载 **`WristDesk-1.2.0-source.zip`** 或克隆仓库。源码包已精简保留了 Windows x64 编译所需的最小第三方依赖（`OpenVR`、`librime`、`nlohmann_json`、`rime-pinyin-simp`），无需额外下载即可直接构建。
 
 **前置工具**：
 - Visual Studio 2022 / 2026（勾选「使用 C++ 的桌面开发」，含 MSVC x64 与 Windows SDK）
@@ -183,9 +183,8 @@ cmake --install out/build/windows-x64 --config Release --prefix out/stage
 
 ## 卸载方法
 
-1. 如果曾开启「随 SteamVR 启动」，建议先在软件设置页将其关闭。
-2. 通过 Windows「设置 → 应用 → 已安装的应用」或安装目录下的卸载程序卸载 **WristDesk**。
-3. 卸载向导可选择是否一并删除 `%LOCALAPPDATA%\WristDesk\` 中的个人配置与日志。
+1. 通过 Windows「设置 → 应用 → 已安装的应用」或安装目录下的卸载程序卸载 **WristDesk**（卸载程序会**自动移除 SteamVR 开机自启动与清单注册**，无需手动操作，也不会拉起 SteamVR）。
+2. 卸载向导会询问是否一并删除 `%LOCALAPPDATA%\WristDesk\` 中的个人配置与日志。
 
 ---
 
@@ -236,17 +235,18 @@ third_party/    # 最小化 Windows x64 构建依赖
 
 ## English Overview & Quick Start
 
-**WristDesk v1.1.0** is a lightweight native Windows x64 SteamVR overlay for viewing/controlling your desktop in VR, typing Chinese offline with `librime`, and sending messages directly to the **VRChat OSC chatbox**.
+**WristDesk v1.2.0** is a lightweight native Windows x64 SteamVR overlay for viewing/controlling your desktop in VR, typing Chinese offline with `librime`, and sending messages directly to the **VRChat OSC chatbox**.
 
-### Key Highlights (v1.1.0)
+### Key Highlights (v1.2.0)
 - **Trilingual UI & Installer**: Switch between **简体中文 / 繁體中文 / English** live under **Settings → System** (saved automatically). The Inno Setup installer also supports all three languages.
 - **Zero-Conflict VRChat OSC Chatbox**: Toggle **Desktop / VRC Chat** right from row 4 of the VR keyboard. Compose up to 144 characters with cursor navigation, clear/send/clear-box, typing indicator sync, and rate-limited draft preservation. Uses a send-only unbound ephemeral UDP socket + passive read-only DNS-SD (never binds ports `9000` / `9001` / `5353`, no OSCQuery server, never touches `VRChat.exe`), fully compatible with VRCFaceTracking and VRCOSC. Override `vrcOscHost` / `vrcOscPort` in `%LOCALAPPDATA%\WristDesk\settings.json` if needed.
+- **Reliable SteamVR Auto-Launch & Repair**: Manifest includes `"source": "builtin"` and multi-locale descriptions; **Repair Reg / Enable** automatically unregisters stale path manifests from SteamVR's `appconfig.json` before reloading the active install path.
 - **OVR Advanced Settings (OVRAS) Friendly**: Uses a session-scoped manifest, clears `/actions/base` defaults (no longer binds left `Y` / Index `B` by default), and splits `/actions/panel`, `/actions/scroll`, and `/actions/panel_aux` to avoid conflicts with OVRAS space-drag bindings.
 - **Wrist-First Ergonomics & Custom Quality**: Grip anywhere to grab/move windows (with soft blue edge glow and normal-axis push/pull), `0.45 m` free-drag & snap on both the watch and wrist preview, configurable FPS (`15–90`) and resolution cap (`720p–4K`), 25 Lucide vector icons, and no-conflict VRChat input blocking.
 
 ### Quick Start
-1. Download **`WristDesk-1.1.0-Setup.exe`** from [Releases](../../releases) and run it. Upgrading automatically removes older WristDesk installations silently while preserving `%LOCALAPPDATA%\WristDesk\`.
+1. Download **`WristDesk-1.2.0-Setup.exe`** from [Releases](../../releases) and run it. Upgrading automatically removes older WristDesk installations silently while preserving `%LOCALAPPDATA%\WristDesk\`.
 2. Start **SteamVR** first, then launch **WristDesk** (no admin privileges required).
 3. Raise your left wrist to open the watch menu: expand the desktop, toggle the keyboard (Desktop / VRC Chat), switch hands, recall panels, or open **Settings**.
 4. To recall panels without a default controller binding, use the watch button, Settings, Windows tray menu, or SteamVR Dashboard — or assign your own binding under **SteamVR Settings → Controllers → Manage Controller Bindings**.
-5. For building from source, extract **`WristDesk-1.1.0-source.zip`**, run `cmake --preset windows-x64`, `cmake --build --preset x64-release`, and `cmake --install out/build/windows-x64 --config Release --prefix out/stage`.
+5. For building from source, extract **`WristDesk-1.2.0-source.zip`**, run `cmake --preset windows-x64`, `cmake --build --preset x64-release`, and `cmake --install out/build/windows-x64 --config Release --prefix out/stage`.

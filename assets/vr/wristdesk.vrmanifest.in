@@ -1,4 +1,5 @@
 {
+  "source": "builtin",
   "applications": [
     {
       "app_key": "@WRISTDESK_APP_KEY@",
@@ -7,8 +8,18 @@
       "is_dashboard_overlay": true,
       "action_manifest_path": "assets/vr/actions.json",
       "strings": {
-        "en_us": { "name": "@WRISTDESK_DISPLAY_NAME_EN@" },
-        "zh_cn": { "name": "@WRISTDESK_DISPLAY_NAME_ZH@" }
+        "en_us": {
+          "name": "@WRISTDESK_DISPLAY_NAME_EN@",
+          "description": "WristDesk SteamVR desktop and offline pinyin keyboard overlay."
+        },
+        "zh_cn": {
+          "name": "@WRISTDESK_DISPLAY_NAME_ZH@",
+          "description": "WristDesk SteamVR 桌面与离线拼音键盘覆盖层工具。"
+        },
+        "zh_tw": {
+          "name": "@WRISTDESK_DISPLAY_NAME_ZH@",
+          "description": "WristDesk SteamVR 桌面與離線拼音鍵盤覆蓋層工具。"
+        }
       }
     }
   ]

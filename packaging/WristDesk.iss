@@ -4,8 +4,8 @@
 
 #define MyAppName "WristDesk"
 #define MyAppNameEn "WristDesk"
-#define MyAppVersion "1.1.0"
-#define MyAppVersionFull "1.1.0.0"
+#define MyAppVersion "1.2.0"
+#define MyAppVersionFull "1.2.0.0"
 #define MyAppId "{8E3C6F2A-7B41-4D95-9C1E-2F6A8B3D0E71}"
 #define MyAppPublisher "WristDesk"
 #define MyAppExeName "WristDesk.exe"
@@ -69,9 +69,9 @@ chinesesimplified.LaunchAfterInstall=启动 WristDesk（请确认已启动 Steam
 chinesetraditional.LaunchAfterInstall=啟動 WristDesk（請確認已啟動 SteamVR）
 english.LaunchAfterInstall=Launch WristDesk (make sure SteamVR is running)
 
-chinesesimplified.UninstallDeleteDataPrompt=是否同时删除用户配置与日志目录？%n%1%n%n提示：如曾开启“随 SteamVR 启动”，请确保已在软件内关闭自启。
-chinesetraditional.UninstallDeleteDataPrompt=是否同時刪除使用者設定與記錄資料夾？%n%1%n%n提示：如曾開啟「隨 SteamVR 啟動」，請確認已在軟體內關閉自動啟動。
-english.UninstallDeleteDataPrompt=Do you also want to delete the user configuration and log folder?%n%1%n%nTip: If "Launch with SteamVR" was enabled, please turn it off in WristDesk first.
+chinesesimplified.UninstallDeleteDataPrompt=已自动移除 SteamVR 开机自启动与清单注册。%n%n是否同时删除用户配置与日志目录？%n%1
+chinesetraditional.UninstallDeleteDataPrompt=已自動移除 SteamVR 開機自動啟動與清單註冊。%n%n是否同時刪除使用者設定與記錄資料夾？%n%1
+english.UninstallDeleteDataPrompt=SteamVR auto-launch and manifest registration have been removed automatically.%n%nDo you also want to delete the user configuration and log folder?%n%1
 
 chinesesimplified.RemovingOldVersion=正在卸载旧版本 WristDesk...
 chinesetraditional.RemovingOldVersion=正在移除舊版本 WristDesk...
@@ -283,9 +283,23 @@ end;
 
 procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
 var
-  DataDir, Prompt: String;
+  ExePath, DataDir, Prompt: String;
+  ResultCode: Integer;
 begin
-  if (CurUninstallStep = usPostUninstall) and (not UninstallSilent) then
+  if CurUninstallStep = usUninstall then
+  begin
+    StopRunningWristDeskProcesses();
+    // On genuine user uninstall (not silent upgrade), automatically remove SteamVR auto-launch & manifest.
+    if not UninstallSilent then
+    begin
+      ExePath := ExpandConstant('{app}\{#MyAppExeName}');
+      if FileExists(ExePath) then
+      begin
+        Exec(ExePath, '--unregister-steamvr', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
+      end;
+    end;
+  end
+  else if (CurUninstallStep = usPostUninstall) and (not UninstallSilent) then
   begin
     DataDir := ExpandConstant('{localappdata}\WristDesk');
     if DirExists(DataDir) then

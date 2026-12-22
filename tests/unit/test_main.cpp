@@ -25,8 +25,10 @@
 #include "domain/keyboard_state.hpp"
 #include "domain/osc_codec.hpp"
 #include "domain/pose_math.hpp"
+#include "platform/openvr/openvr_backend.hpp"
 #include "platform/osc/vrc_osc_client.hpp"
 #include "platform/storage/json_store.hpp"
+#include "platform/win32/win32_utils.hpp"
 #include "ui/animator.hpp"
 #include "ui/i18n.hpp"
 #include "ui/icon_paths.hpp"
@@ -2636,6 +2638,119 @@ void testTrilingualLocalizationAndSettingsLanguageSwitcher() {
   }
 }
 
+void testSteamVrAppConfigStaleManifestDiscovery() {
+  using namespace wd::platform;
+
+  const auto root = makeUniqueTempDir("appcfg_repair");
+  const auto oldDir = root / L"old_中文路径";
+  const auto curDir = root / L"Program Files" / L"WristDesk";
+  const auto devDir = root / L"dev";
+  const auto thirdDir = root / L"VRCFaceTracking";
+  const auto goneDir = root / L"deleted_old";
+
+  std::error_code ec;
+  std::filesystem::create_directories(oldDir, ec);
+  std::filesystem::create_directories(curDir, ec);
+  std::filesystem::create_directories(devDir, ec);
+  std::filesystem::create_directories(thirdDir, ec);
+
+  auto writeText = [](const std::filesystem::path& p, const std::string& content) {
+    std::ofstream ofs(p, std::ios::binary | std::ios::trunc);
+    ofs.write(content.data(), static_cast<std::streamsize>(content.size()));
+  };
+
+  const auto oldManifest = oldDir / L"wristdesk.vrmanifest";
+  const auto curManifest = curDir / L"wristdesk.vrmanifest";
+  const auto devManifest = devDir / L"wristdesk.vrmanifest";
+  const auto thirdManifest = thirdDir / L"app.vrmanifest";
+  const auto goneManifest = goneDir / L"wristdesk.vrmanifest";
+
+  writeText(oldManifest, R"({"applications":[{"app_key":"org.wristdesk.overlay","binary_path_windows":"WristDesk.exe"}]})");
+  writeText(curManifest, R"({"applications":[{"app_key":"org.wristdesk.overlay","binary_path_windows":"WristDesk.exe"}]})");
+  writeText(devManifest, R"({"applications":[{"app_key":"org.wristdesk.dev","binary_path_windows":"WristDesk.exe"}]})");
+  writeText(thirdManifest, R"({"applications":[{"app_key":"benaclejames.vrcfacetracking","binary_path_windows":"VRCFaceTracking.exe"}]})");
+
+  auto escapeJson = [](const std::string& s) {
+    std::string out;
+    out.reserve(s.size() + 16);
+    for (char c : s) {
+      if (c == '\\' || c == '"') out.push_back('\\');
+      out.push_back(c);
+    }
+    return out;
+  };
+
+  const std::string oldUtf8 = wideToUtf8(oldManifest.wstring());
+  const std::string curUtf8 = wideToUtf8(curManifest.wstring());
+  const std::string devUtf8 = wideToUtf8(devManifest.wstring());
+  const std::string thirdUtf8 = wideToUtf8(thirdManifest.wstring());
+  const std::string goneUtf8 = wideToUtf8(goneManifest.wstring());
+
+  const auto appCfgPath = root / L"appconfig.json";
+  const std::string cfgJson =
+      "{\n"
+      "  \"manifest_paths\": [\n"
+      "    \"" + escapeJson(thirdUtf8) + "\",\n"
+      "    \"" + escapeJson(oldUtf8) + "\",\n"
+      "    \"" + escapeJson(devUtf8) + "\",\n"
+      "    \"" + escapeJson(goneUtf8) + "\",\n"
+      "    \"" + escapeJson(curUtf8) + "\"\n"
+      "  ]\n"
+      "}\n";
+  writeText(appCfgPath, cfgJson);
+
+  // Repairing production org.wristdesk.overlay targeting curManifest:
+  const auto prodMatches = findManifestEntriesInAppConfig(appCfgPath, curUtf8, "org.wristdesk.overlay");
+  CHECK(prodMatches.staleManifestPaths.size() == 2);
+  CHECK(prodMatches.matchingTargetPaths.size() == 1);
+  if (prodMatches.staleManifestPaths.size() == 2) {
+    CHECK(prodMatches.staleManifestPaths[0] == oldUtf8);
+    CHECK(prodMatches.staleManifestPaths[1] == goneUtf8);
+  }
+  if (prodMatches.matchingTargetPaths.size() == 1) {
+    CHECK(prodMatches.matchingTargetPaths[0] == curUtf8);
+  }
+
+  // Repairing org.wristdesk.dev must NEVER touch production, orphaned prod, or third-party manifests:
+  const auto devMatches = findManifestEntriesInAppConfig(appCfgPath, devUtf8, "org.wristdesk.dev");
+  CHECK(devMatches.staleManifestPaths.empty());
+  CHECK(devMatches.matchingTargetPaths.size() == 1);
+
+  // Verify vrappconfig autolaunch readback and full uninstall cleanup on disk:
+  const auto vrAppDir = root / L"vrappconfig";
+  std::filesystem::create_directories(vrAppDir, ec);
+  const auto prodVrApp = vrAppDir / L"org.wristdesk.overlay.vrappconfig";
+  const auto thirdVrApp = vrAppDir / L"benaclejames.vrcft.vrappconfig";
+  writeText(prodVrApp, "{\n   \"autolaunch\" : true,\n   \"last_launch_time\" : \"0\"\n}\n");
+  writeText(thirdVrApp, "{\n   \"autolaunch\" : true,\n   \"last_launch_time\" : \"0\"\n}\n");
+
+  auto alTrue = readSteamVrAutoLaunchFromConfigDir(root, "org.wristdesk.overlay");
+  CHECK(alTrue.has_value() && *alTrue == true);
+  writeText(prodVrApp, "{\n   \"autolaunch\" : false,\n   \"last_launch_time\" : \"0\"\n}\n");
+  auto alFalse = readSteamVrAutoLaunchFromConfigDir(root, "org.wristdesk.overlay");
+  CHECK(alFalse.has_value() && *alFalse == false);
+  CHECK(!readSteamVrAutoLaunchFromConfigDir(root, "org.wristdesk.nonexistent").has_value());
+
+  // Run uninstall cleanup for org.wristdesk.overlay: must delete prodVrApp and strip prod/orphaned
+  // manifests from appconfig.json while preserving third-party and dev entries!
+  const bool cleaned = cleanupSteamVrRegistrationInConfigDir(root, curUtf8, "org.wristdesk.overlay");
+  CHECK(cleaned);
+  CHECK(!std::filesystem::exists(prodVrApp, ec));
+  CHECK(std::filesystem::exists(thirdVrApp, ec));
+
+  const auto afterCleanup = findManifestEntriesInAppConfig(appCfgPath, curUtf8, "org.wristdesk.overlay");
+  CHECK(afterCleanup.staleManifestPaths.empty());
+  CHECK(afterCleanup.matchingTargetPaths.empty());
+
+  // Verify dev and third-party entries remain intact in appconfig.json:
+  const auto afterDev = findManifestEntriesInAppConfig(appCfgPath, devUtf8, "org.wristdesk.dev");
+  CHECK(afterDev.matchingTargetPaths.size() == 1);
+  const auto afterThird = findManifestEntriesInAppConfig(appCfgPath, thirdUtf8, "benaclejames.vrcfacetracking");
+  CHECK(afterThird.matchingTargetPaths.size() == 1);
+
+  std::filesystem::remove_all(root, ec);
+}
+
 }  // namespace
 
 int main() {
@@ -2659,6 +2774,7 @@ int main() {
   testSettingsVrcOscPersistenceRoundTrip();
   testKeyboardVrcOscLayoutAndHitTest();
   testTrilingualLocalizationAndSettingsLanguageSwitcher();
+  testSteamVrAppConfigStaleManifestDiscovery();
 
   std::cout << "Unit tests finished: passed=" << g_passed << " failed=" << g_failed << "\n";
   return g_failed == 0 ? 0 : 1;

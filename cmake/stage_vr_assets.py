@@ -42,6 +42,9 @@ def main() -> int:
         .replace("@WRISTDESK_DISPLAY_NAME_ZH@", args.name_zh)
     )
     manifest_obj = json.loads(manifest_txt)
+    if manifest_obj.get("source") != "builtin":
+        print("ERROR: manifest must declare '\"source\": \"builtin\"' for SteamVR auto-launch", file=sys.stderr)
+        return 2
     if manifest_obj["applications"][0]["app_key"] != args.app_key:
         print("ERROR: manifest app_key mismatch", file=sys.stderr)
         return 2
