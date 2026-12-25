@@ -4,8 +4,8 @@
 
 #define MyAppName "WristDesk"
 #define MyAppNameEn "WristDesk"
-#define MyAppVersion "1.2.0"
-#define MyAppVersionFull "1.2.0.0"
+#define MyAppVersion "1.3.0"
+#define MyAppVersionFull "1.3.0.0"
 #define MyAppId "{8E3C6F2A-7B41-4D95-9C1E-2F6A8B3D0E71}"
 #define MyAppPublisher "WristDesk"
 #define MyAppExeName "WristDesk.exe"

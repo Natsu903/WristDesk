@@ -560,6 +560,11 @@ class WristDeskApp {
           break;
         }
         case wd::domain::InputCommandKind::ReleaseAll: {
+          activeTextSelectDrag_ = false;
+          textSelectHasStart_ = false;
+          textSelectMoved_ = false;
+          pendingAutoCopy_ = false;
+          pendingCopyVerify_ = false;
           auto rc = inputBackend_.releaseAll(cmd.reason);
           if (rc.errorDomain == wd::domain::ErrorDomain::None && inputBackend_.isLedgerEmpty()) {
             hasActiveMouseDown_ = false;
@@ -576,6 +581,11 @@ class WristDeskApp {
       }
     }
     onceRightClickArmed_ = false;
+    activeTextSelectDrag_ = false;
+    textSelectHasStart_ = false;
+    textSelectMoved_ = false;
+    pendingAutoCopy_ = false;
+    pendingCopyVerify_ = false;
     keyboard_.endBackspaceHold();
     wheelAccumulator_ = 0.0f;
   }
@@ -646,6 +656,8 @@ class WristDeskApp {
     desktopLastSubmitOk_ = false;
     desktopRetryCount_ = 0;
     desktopRetryAfter_ = {};
+    desktopTipPending_ = false;
+    desktopTipId_.clear();
     previewTransientPose_.reset();
     grabbingAttachedWatch_ = false;
     settingsVisible_ = false;
@@ -753,6 +765,11 @@ class WristDeskApp {
     lastDesktopOverlayVisibleSent_ = true;
     desktopDirtyChrome_ = true;
     watchDirty_ = true;
+    if (placement == wd::domain::DesktopPlacement::World &&
+        !textSelectHintShownThisSession_ &&
+        !settings_.interaction.viewOnly) {
+      desktopTipPending_ = true;
+    }
   }
 
   void closeDesktop() {
@@ -765,6 +782,8 @@ class WristDeskApp {
     desktopLastSubmitOk_ = false;
     desktopRetryCount_ = 0;
     desktopRetryAfter_ = {};
+    desktopTipPending_ = false;
+    desktopTipId_.clear();
     previewTransientPose_.reset();
     presentedDesktop_ = {};
     desktopAnim_.resetImmediate();
@@ -2068,7 +2087,7 @@ class WristDeskApp {
     blockIn.grabActive = (stepRes.phase == wd::domain::PointerPhase::GrabPanel);
     blockIn.ownerHand = stepRes.ownerHand;
     blockIn.leftButtonsHeld = af.left.selectDown || af.left.grabDown || af.left.secondaryDown;
-    blockIn.rightButtonsHeld = af.right.selectDown || af.right.grabDown || af.right.secondaryDown;
+    blockIn.rightButtonsHeld = af.right.selectDown || af.right.grabDown || af.right.secondaryDown || af.right.textSelectDown;
 
     const auto nextBlock = sceneBlockGate_.update(blockIn);
     if (nextBlock.blockLeft != lastBlockDecision_.blockLeft ||
@@ -2576,6 +2595,16 @@ class WristDeskApp {
             needDeferredCancel = true;
             deferredCancelReason = "mouse_move_failed";
             desktopDirtyChrome_ = true;
+          } else {
+            lastMappedMouseScreenX_ = pt->screenX;
+            lastMappedMouseScreenY_ = pt->screenY;
+            if (activeTextSelectDrag_ && cmd.textSelectCopy && textSelectHasStart_) {
+              const int dx = pt->screenX - textSelectStartX_;
+              const int dy = pt->screenY - textSelectStartY_;
+              if (std::abs(dx) >= 3 || std::abs(dy) >= 3) {
+                textSelectMoved_ = true;
+              }
+            }
           }
           break;
         }
@@ -2591,8 +2620,9 @@ class WristDeskApp {
             break;
           }
           // One-shot right click overrides primary down into secondary click and disarms (fixes H01!).
+          // Text-select drag (Right A + Trigger) MUST always stay primary button drag.
           auto btn = cmd.mouseButton;
-          if (onceRightClickArmed_ && btn == wd::domain::MouseButton::Primary) {
+          if (!cmd.textSelectCopy && onceRightClickArmed_ && btn == wd::domain::MouseButton::Primary) {
             btn = wd::domain::MouseButton::Secondary;
             onceRightClickArmed_ = false;
             desktopDirtyChrome_ = true;
@@ -2601,6 +2631,15 @@ class WristDeskApp {
           if (rc.errorDomain == wd::domain::ErrorDomain::None && rc.succeeded == 1) {
             lastMouseBtnDown_ = btn;
             hasActiveMouseDown_ = true;
+            activeTextSelectDrag_ = cmd.textSelectCopy;
+            if (cmd.textSelectCopy) {
+              textSelectStartX_ = lastMappedMouseScreenX_;
+              textSelectStartY_ = lastMappedMouseScreenY_;
+              textSelectHasStart_ = true;
+              textSelectMoved_ = false;
+              pendingAutoCopy_ = false;
+              pendingCopyVerify_ = false;
+            }
           } else {
             lastErrorId_ = "mouse_down_failed";
             failedTxId = cmd.transactionId;
@@ -2613,12 +2652,26 @@ class WristDeskApp {
 
         case wd::domain::InputCommandKind::MouseButtonUp: {
           const auto btnToRelease = hasActiveMouseDown_ ? lastMouseBtnDown_ : cmd.mouseButton;
+          const bool shouldAutoCopy =
+              activeTextSelectDrag_ && cmd.textSelectCopy && textSelectMoved_;
+          activeTextSelectDrag_ = false;
+          textSelectHasStart_ = false;
+          textSelectMoved_ = false;
           auto rc = inputBackend_.mouseButtonUp(btnToRelease);
           if (rc.errorDomain == wd::domain::ErrorDomain::None) {
             hasActiveMouseDown_ = false;
             // Only probe focus when an actual release event was sent (fixes Z02: reject 0/0!).
             if (rc.succeeded > 0) {
               refreshFocusAfterDesktopClick();
+              if (shouldAutoCopy &&
+                  desktopPlacement_ == wd::domain::DesktopPlacement::World &&
+                  !dashboardActive_ && !suspended_ && !settings_.interaction.viewOnly &&
+                  lastPoses_.hmdValid) {
+                // Defer Ctrl+C briefly so the target app finishes processing WM_LBUTTONUP.
+                pendingAutoCopy_ = true;
+                pendingAutoCopyAt_ = loopStart + wd::domain::fromMilliseconds(50.0);
+                pendingAutoCopySeqBefore_ = wd::platform::clipboardSequenceNumber();
+              }
             }
           } else if (rc.fatalFault) {
             lastErrorId_ = "release_failed";
@@ -2654,7 +2707,35 @@ class WristDeskApp {
           break;
         }
 
+        case wd::domain::InputCommandKind::PasteShortcut: {
+          const auto capSt = capture_.status().state;
+          if (desktopPlacement_ == wd::domain::DesktopPlacement::World &&
+              !dashboardActive_ && !suspended_ && !settings_.interaction.viewOnly &&
+              lastPoses_.hmdValid &&
+              capSt != wd::app::CaptureStatus::State::Lost &&
+              capSt != wd::app::CaptureStatus::State::Resizing &&
+              wd::platform::hasClipboardContent()) {
+            auto pasteRc = wd::platform::sendPasteShortcut();
+            if (pasteRc.errorDomain == wd::domain::ErrorDomain::None &&
+                pasteRc.succeeded == pasteRc.requested) {
+              desktopTipId_ = "pasted_from_clipboard";
+              desktopTipUntil_ = loopStart + wd::domain::fromMilliseconds(1500.0);
+              desktopDirtyChrome_ = true;
+            } else if (pasteRc.fatalFault) {
+              lastErrorId_ = "release_failed";
+              pointerRouter_.enterFault("release_failed");
+              desktopDirtyChrome_ = true;
+            }
+          }
+          break;
+        }
+
         case wd::domain::InputCommandKind::ReleaseAll: {
+          activeTextSelectDrag_ = false;
+          textSelectHasStart_ = false;
+          textSelectMoved_ = false;
+          pendingAutoCopy_ = false;
+          pendingCopyVerify_ = false;
           auto rc = inputBackend_.releaseAll(cmd.reason);
           if (rc.errorDomain == wd::domain::ErrorDomain::None && inputBackend_.isLedgerEmpty()) {
             hasActiveMouseDown_ = false;
@@ -2682,6 +2763,35 @@ class WristDeskApp {
     if (tickRc.fatalFault) {
       lastErrorId_ = "touch_fault";
       cancelInteraction("touch_tick_failed");
+    }
+
+    // Non-blocking deferred Ctrl+C after Right-A + Trigger drag selection finishes.
+    if (pendingAutoCopy_ && loopStart >= pendingAutoCopyAt_) {
+      pendingAutoCopy_ = false;
+      if (desktopPlacement_ == wd::domain::DesktopPlacement::World &&
+          !dashboardActive_ && !suspended_ && !settings_.interaction.viewOnly &&
+          lastPoses_.hmdValid && !activeTextSelectDrag_) {
+        pendingAutoCopySeqBefore_ = wd::platform::clipboardSequenceNumber();
+        auto copyRc = wd::platform::sendCopyShortcut();
+        if (copyRc.errorDomain == wd::domain::ErrorDomain::None &&
+            copyRc.succeeded == copyRc.requested) {
+          pendingCopyVerify_ = true;
+          pendingCopyVerifyAt_ = loopStart + wd::domain::fromMilliseconds(180.0);
+        } else if (copyRc.fatalFault) {
+          lastErrorId_ = "release_failed";
+          pointerRouter_.enterFault("release_failed");
+          desktopDirtyChrome_ = true;
+        }
+      }
+    }
+    if (pendingCopyVerify_ && loopStart >= pendingCopyVerifyAt_) {
+      pendingCopyVerify_ = false;
+      if (wd::platform::clipboardSequenceNumber() != pendingAutoCopySeqBefore_ &&
+          desktopPlacement_ == wd::domain::DesktopPlacement::World) {
+        desktopTipId_ = "text_copied_to_clipboard";
+        desktopTipUntil_ = loopStart + wd::domain::fromMilliseconds(2000.0);
+        desktopDirtyChrome_ = true;
+      }
     }
 
     // 9.5 Advance lightweight motion system (zero idle redraw: only mark dirty when advance() returns true!).
@@ -2966,6 +3076,20 @@ class WristDeskApp {
         }
       }
 
+      if (desktopTipPending_ &&
+          desktopPlacement_ == wd::domain::DesktopPlacement::World &&
+          desktopFrameReady_ && !sourceLost_ && !settings_.interaction.viewOnly) {
+        desktopTipPending_ = false;
+        textSelectHintShownThisSession_ = true;
+        desktopTipId_ = "text_select_hint";
+        desktopTipUntil_ = loopStart + wd::domain::fromMilliseconds(4500.0);
+        desktopDirtyChrome_ = true;
+      }
+      if (!desktopTipId_.empty() && loopStart >= desktopTipUntil_) {
+        desktopTipId_.clear();
+        desktopDirtyChrome_ = true;
+      }
+
       const bool retryDue =
           !desktopLastSubmitOk_ && desktopRetryCount_ > 0 && desktopRetryCount_ <= 3 &&
           loopStart >= desktopRetryAfter_;
@@ -2988,6 +3112,7 @@ class WristDeskApp {
         dvm.inputMode = settings_.desktop.inputMode;
         dvm.viewOnly = settings_.interaction.viewOnly;
         dvm.statusBanner = lastErrorId_;
+        dvm.infoToast = desktopTipId_;
         dvm.hoveredAction = (hoveredPanel_ == wd::domain::PanelKind::Desktop) ? hoveredAction_ : wd::domain::ActionId::None;
         dvm.pressedAction = (pressedPanel_ == wd::domain::PanelKind::Desktop) ? pressedAction_ : wd::domain::ActionId::None;
         dvm.grabberHovered = (hoveredGrabberPanel_ == wd::domain::PanelKind::Desktop);
@@ -3188,6 +3313,22 @@ class WristDeskApp {
   bool onceRightClickArmed_{false};
   bool hasActiveMouseDown_{false};
   wd::domain::MouseButton lastMouseBtnDown_{wd::domain::MouseButton::Primary};
+  bool activeTextSelectDrag_{false};
+  bool textSelectHasStart_{false};
+  bool textSelectMoved_{false};
+  std::int32_t lastMappedMouseScreenX_{0};
+  std::int32_t lastMappedMouseScreenY_{0};
+  std::int32_t textSelectStartX_{0};
+  std::int32_t textSelectStartY_{0};
+  bool pendingAutoCopy_{false};
+  wd::domain::TimePoint pendingAutoCopyAt_{};
+  std::uint32_t pendingAutoCopySeqBefore_{0};
+  bool pendingCopyVerify_{false};
+  wd::domain::TimePoint pendingCopyVerifyAt_{};
+  bool desktopTipPending_{false};
+  bool textSelectHintShownThisSession_{false};
+  std::string desktopTipId_;
+  wd::domain::TimePoint desktopTipUntil_{};
   std::int32_t lastTouchPxX_{0};
   std::int32_t lastTouchPxY_{0};
   float wheelAccumulator_{0.0f};

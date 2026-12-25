@@ -2751,6 +2751,256 @@ void testSteamVrAppConfigStaleManifestDiscovery() {
   std::filesystem::remove_all(root, ec);
 }
 
+void testTextSelectCopyGestureAndHintBubble() {
+  using namespace wd::domain;
+  using namespace wd::ui;
+  using namespace wd::app;
+
+  // 1. Touch mode + Right A held -> MouseDrag primary with textSelectCopy=true, even if A releases early.
+  {
+    PointerRouter router;
+    PointerRouter::Context ctx{};
+    ctx.desktopFrameReady = true;
+    ctx.currentSourceEpoch = SourceEpoch{1};
+    ctx.inputMode = InputMode::Touch;
+    ctx.watchHand = Hand::Left;
+
+    Hit deskHit{};
+    deskHit.outcome = HitOutcome::Actionable;
+    deskHit.panel = PanelKind::Desktop;
+    deskHit.controlKind = ControlKind::DesktopContent;
+    deskHit.panelUv = {0.25f, 0.40f};
+
+    HandActionState left{Hand::Left, true, true};
+    HandActionState right{Hand::Right, true, true};
+    right.textSelectDown = true;
+    right.selectDown = true;
+    right.selectJustPressed = true;
+
+    auto s1 = router.step(ctx, left, right, std::nullopt, deskHit);
+    CHECK(s1.phase == PointerPhase::MouseDrag);
+    CHECK(s1.commands.size() == 2);
+    if (s1.commands.size() == 2) {
+      CHECK(s1.commands[0].kind == InputCommandKind::MouseMove);
+      CHECK(s1.commands[0].textSelectCopy);
+      CHECK(s1.commands[1].kind == InputCommandKind::MouseButtonDown);
+      CHECK(s1.commands[1].mouseButton == MouseButton::Primary);
+      CHECK(s1.commands[1].textSelectCopy);
+    }
+
+    // Release Right A while still dragging with trigger: must remain text-select drag!
+    right.textSelectDown = false;
+    right.selectJustPressed = false;
+    deskHit.panelUv = {0.60f, 0.40f};
+    auto s2 = router.step(ctx, left, right, std::nullopt, deskHit);
+    CHECK(s2.phase == PointerPhase::MouseDrag);
+    CHECK(s2.commands.size() == 1 && s2.commands[0].kind == InputCommandKind::MouseMove);
+    CHECK(s2.commands[0].textSelectCopy);
+
+    // Release trigger: MouseButtonUp must carry textSelectCopy=true.
+    right.selectDown = false;
+    right.selectJustReleased = true;
+    auto s3 = router.step(ctx, left, right, std::nullopt, deskHit);
+    CHECK(s3.phase == PointerPhase::Idle);
+    bool gotUpCopy = false;
+    for (const auto& c : s3.commands) {
+      if (c.kind == InputCommandKind::MouseButtonUp && c.textSelectCopy) gotUpCopy = true;
+    }
+    CHECK(gotUpCopy);
+
+    // Subsequent normal drag in Touch mode (without Right A) must remain TouchContact.
+    right.selectDown = true;
+    right.selectJustPressed = true;
+    right.selectJustReleased = false;
+    auto s4 = router.step(ctx, left, right, std::nullopt, deskHit);
+    CHECK(s4.phase == PointerPhase::TouchContact);
+    CHECK(s4.commands.size() == 1 && s4.commands[0].kind == InputCommandKind::TouchDown);
+  }
+
+  // 2. Right A + Left trigger drag in Mouse mode also selects & copies; cancel suppresses copy.
+  {
+    PointerRouter router;
+    PointerRouter::Context ctx{};
+    ctx.desktopFrameReady = true;
+    ctx.currentSourceEpoch = SourceEpoch{2};
+    ctx.inputMode = InputMode::Mouse;
+    ctx.watchHand = Hand::Left;
+
+    Hit deskHit{};
+    deskHit.outcome = HitOutcome::Actionable;
+    deskHit.panel = PanelKind::Desktop;
+    deskHit.controlKind = ControlKind::DesktopContent;
+    deskHit.panelUv = {0.30f, 0.30f};
+
+    HandActionState left{Hand::Left, true, true};
+    HandActionState right{Hand::Right, true, true};
+    right.textSelectDown = true;
+    left.selectDown = true;
+    left.selectJustPressed = true;
+
+    auto s1 = router.step(ctx, left, right, deskHit, std::nullopt);
+    CHECK(s1.phase == PointerPhase::MouseDrag);
+    CHECK(s1.ownerHand == Hand::Left);
+    CHECK(s1.commands.size() == 2 && s1.commands[1].textSelectCopy);
+
+    // Owner hand lost -> releaseAll MUST NOT request copy!
+    left.poseValid = false;
+    auto s2 = router.step(ctx, left, right, deskHit, std::nullopt);
+    for (const auto& c : s2.commands) {
+      CHECK(!c.textSelectCopy);
+    }
+
+    // Normal Mouse drag without Right A -> textSelectCopy=false.
+    left.poseValid = true;
+    left.selectDown = false;
+    left.selectJustPressed = false;
+    right.textSelectDown = false;
+    router.step(ctx, left, right, deskHit, std::nullopt);
+    right.selectDown = true;
+    right.selectJustPressed = true;
+    auto s3 = router.step(ctx, left, right, std::nullopt, deskHit);
+    CHECK(s3.phase == PointerPhase::MouseDrag);
+    CHECK(s3.commands.size() == 2 && !s3.commands[1].textSelectCopy);
+  }
+
+  // 3. LayoutEngine info toast bubble: non-interactive, stable signature, error takes precedence.
+  {
+    LayoutEngine eng;
+    DesktopChromeViewModel dvm{};
+    dvm.frameReady = true;
+    dvm.locale = "zh-CN";
+    auto baseLayout = eng.buildDesktopLayout(dvm, 1920, 1080, LayoutRevision{1});
+    const auto baseSig = computeInteractionSignature(baseLayout);
+
+    dvm.infoToast = "text_select_hint";
+    auto hintLayout = eng.buildDesktopLayout(dvm, 1920, 1080, LayoutRevision{1});
+    CHECK(computeInteractionSignature(hintLayout) == baseSig);
+    bool foundHintToast = false;
+    for (const auto& it : hintLayout.items) {
+      if (it.style == ItemStyle::Toast) {
+        foundHintToast = true;
+        CHECK(it.kind == ControlKind::None);
+        CHECK(it.iconName == "mouse-pointer-2");
+        CHECK(it.label == translateStatusHint("text_select_hint", UiLocale::ZhCn));
+      }
+    }
+    CHECK(foundHintToast);
+
+    // Copied confirmation uses check icon + green color.
+    dvm.infoToast = "text_copied_to_clipboard";
+    auto copiedLayout = eng.buildDesktopLayout(dvm, 1920, 1080, LayoutRevision{1});
+    bool foundCopiedToast = false;
+    for (const auto& it : copiedLayout.items) {
+      if (it.style == ItemStyle::Toast) {
+        foundCopiedToast = true;
+        CHECK(it.iconName == "check");
+        CHECK(it.fg.g > it.fg.r);
+      }
+    }
+    CHECK(foundCopiedToast);
+
+    // Error statusBanner overrides infoToast so two bubbles never overlap.
+    dvm.statusBanner = "touch_down";
+    auto errLayout = eng.buildDesktopLayout(dvm, 1920, 1080, LayoutRevision{1});
+    int toastCount = 0;
+    for (const auto& it : errLayout.items) {
+      if (it.style == ItemStyle::Toast) {
+        ++toastCount;
+        CHECK(it.iconName == "triangle-alert");
+      }
+    }
+    CHECK(toastCount == 1);
+
+    // Verify trilingual localization is distinct and non-empty.
+    CHECK(translateStatusHint("text_select_hint", UiLocale::ZhCn) !=
+          translateStatusHint("text_select_hint", UiLocale::EnUs));
+    CHECK(translateStatusHint("text_select_hint", UiLocale::ZhCn) !=
+          translateStatusHint("text_select_hint", UiLocale::ZhTw));
+    CHECK(translateStatusHint("text_copied_to_clipboard", UiLocale::EnUs) == "Copied to clipboard");
+    CHECK(translateStatusHint("pasted_from_clipboard", UiLocale::EnUs) == "Pasted");
+
+    // Pasted confirmation uses check icon + green color.
+    dvm.statusBanner.clear();
+    dvm.infoToast = "pasted_from_clipboard";
+    auto pastedLayout = eng.buildDesktopLayout(dvm, 1920, 1080, LayoutRevision{1});
+    bool foundPastedToast = false;
+    for (const auto& it : pastedLayout.items) {
+      if (it.style == ItemStyle::Toast) {
+        foundPastedToast = true;
+        CHECK(it.iconName == "check");
+        CHECK(it.fg.g > it.fg.r);
+      }
+    }
+    CHECK(foundPastedToast);
+  }
+
+  // 5. Copy & Paste ONLY work on the floating window (desktopIsPreview=false) with focus on DesktopContent.
+  {
+    PointerRouter router;
+    PointerRouter::Context ctx{};
+    ctx.desktopFrameReady = true;
+    ctx.currentSourceEpoch = SourceEpoch{3};
+    ctx.inputMode = InputMode::Mouse;
+    ctx.allowPreviewInput = true;
+    ctx.watchHand = Hand::Left;
+
+    Hit deskHit{};
+    deskHit.outcome = HitOutcome::Actionable;
+    deskHit.panel = PanelKind::Desktop;
+    deskHit.controlKind = ControlKind::DesktopContent;
+    deskHit.panelUv = {0.50f, 0.50f};
+
+    Hit kbHit{};
+    kbHit.outcome = HitOutcome::Actionable;
+    kbHit.panel = PanelKind::Keyboard;
+    kbHit.controlKind = ControlKind::KeyButton;
+    kbHit.panelUv = {0.50f, 0.50f};
+
+    HandActionState left{Hand::Left, true, true};
+    HandActionState right{Hand::Right, true, true};
+
+    // Floating window + right focus on DesktopContent + Right B tap -> PasteShortcut (NOT right-click!).
+    ctx.desktopIsPreview = false;
+    right.secondaryDown = true;
+    right.secondaryJustPressed = true;
+    auto p1 = router.step(ctx, left, right, std::nullopt, deskHit);
+    CHECK(p1.commands.size() == 1 && p1.commands[0].kind == InputCommandKind::PasteShortcut);
+    CHECK(p1.phase == PointerPhase::Hover);
+
+    // No focus on floating window -> Right B tap does NOT paste!
+    auto p2 = router.step(ctx, left, right, std::nullopt, std::nullopt);
+    for (const auto& c : p2.commands) CHECK(c.kind != InputCommandKind::PasteShortcut);
+
+    // Right hand focused on Keyboard (even if left hand hovers Desktop) -> Right B tap does NOT paste!
+    auto p3 = router.step(ctx, left, right, deskHit, kbHit);
+    for (const auto& c : p3.commands) CHECK(c.kind != InputCommandKind::PasteShortcut);
+
+    // Wrist preview (desktopIsPreview=true) -> Right B tap does NOT paste AND Right A drag does NOT copy!
+    ctx.desktopIsPreview = true;
+    auto p4 = router.step(ctx, left, right, std::nullopt, deskHit);
+    for (const auto& c : p4.commands) CHECK(c.kind != InputCommandKind::PasteShortcut);
+
+    right.secondaryDown = false;
+    right.secondaryJustPressed = false;
+    right.textSelectDown = true;
+    right.selectDown = true;
+    right.selectJustPressed = true;
+    auto p5 = router.step(ctx, left, right, std::nullopt, deskHit);
+    for (const auto& c : p5.commands) CHECK(!c.textSelectCopy);
+
+    // Floating window + left focus on DesktopContent (right hand idle in space) + Right B tap -> PasteShortcut!
+    ctx.desktopIsPreview = false;
+    right.textSelectDown = false;
+    right.selectDown = false;
+    right.selectJustPressed = false;
+    router.step(ctx, left, right, std::nullopt, std::nullopt);
+    right.secondaryDown = true;
+    right.secondaryJustPressed = true;
+    auto p6 = router.step(ctx, left, right, deskHit, std::nullopt);
+    CHECK(p6.commands.size() == 1 && p6.commands[0].kind == InputCommandKind::PasteShortcut);
+  }
+}
+
 }  // namespace
 
 int main() {
@@ -2775,6 +3025,7 @@ int main() {
   testKeyboardVrcOscLayoutAndHitTest();
   testTrilingualLocalizationAndSettingsLanguageSwitcher();
   testSteamVrAppConfigStaleManifestDiscovery();
+  testTextSelectCopyGestureAndHintBubble();
 
   std::cout << "Unit tests finished: passed=" << g_passed << " failed=" << g_failed << "\n";
   return g_failed == 0 ? 0 : 1;

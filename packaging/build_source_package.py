@@ -10,7 +10,7 @@ import zipfile
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 OUT_DIR = ROOT / "out" / "release"
-VERSION = "1.2.0"
+VERSION = "1.3.0"
 ARCHIVE_NAME = f"WristDesk-{VERSION}-source.zip"
 TOP_DIR = f"WristDesk-{VERSION}"
 

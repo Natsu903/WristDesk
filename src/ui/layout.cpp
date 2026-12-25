@@ -618,10 +618,31 @@ PanelLayout LayoutEngine::buildDesktopLayout(
                     (!vm.isPreview || vm.allowPreviewInput);
   out.items.push_back(content);
 
-  // Decorative Toast overlay near bottom of panel when statusText is non-empty
+  // Decorative Toast overlay near bottom of panel when statusText (error) or infoToast is non-empty
+  auto estimateToastWidth = [](const std::string& utf8, float fontSize) -> float {
+    float units = 0.0f;
+    for (std::size_t i = 0; i < utf8.size();) {
+      const unsigned char c = static_cast<unsigned char>(utf8[i]);
+      if (c < 0x80u) {
+        units += 0.56f;
+        ++i;
+      } else if ((c & 0xE0u) == 0xC0u) {
+        units += 0.90f;
+        i += 2;
+      } else if ((c & 0xF0u) == 0xE0u) {
+        units += 1.05f;
+        i += 3;
+      } else {
+        units += 1.15f;
+        i += 4;
+      }
+    }
+    return units * fontSize;
+  };
+
   if (!out.statusText.empty()) {
     const float toastW = std::clamp(
-        120.0f + static_cast<float>(out.statusText.size()) * 9.0f, 240.0f, panelW - 80.0f);
+        76.0f + estimateToastWidth(out.statusText, 16.0f), 220.0f, panelW - 80.0f);
     LayoutItem toast{};
     toast.rect = {0.5f * (panelW - toastW), panelH - 72.0f, toastW, 44.0f};
     toast.cornerRadius = 22.0f;
@@ -634,6 +655,28 @@ PanelLayout LayoutEngine::buildDesktopLayout(
     toast.fg = theme::kOrange;
     toast.bg = theme::kGlassOverlay;
     toast.label = out.statusText;
+    toast.fontSize = 16.0f;
+    toast.bold = false;
+    toast.enabled = false;
+    out.items.push_back(toast);
+  } else if (!vm.infoToast.empty()) {
+    const std::string infoText = translateStatusHint(vm.infoToast, loc);
+    const float toastW = std::clamp(
+        76.0f + estimateToastWidth(infoText, 16.0f), 180.0f, panelW - 80.0f);
+    const bool isPositive =
+        (vm.infoToast == "text_copied_to_clipboard" || vm.infoToast == "pasted_from_clipboard");
+    LayoutItem toast{};
+    toast.rect = {0.5f * (panelW - toastW), panelH - 72.0f, toastW, 42.0f};
+    toast.cornerRadius = 21.0f;
+    toast.useSquircle = false;
+    toast.kind = domain::ControlKind::None;
+    toast.style = ItemStyle::Toast;
+    toast.iconName = isPositive ? "check" : "mouse-pointer-2";
+    toast.iconSize = 18.0f;
+    toast.iconPlacement = IconPlacement::LeadingCentered;
+    toast.fg = isPositive ? theme::kGreen : theme::kAccent;
+    toast.bg = theme::kGlassOverlay;
+    toast.label = infoText;
     toast.fontSize = 16.0f;
     toast.bold = false;
     toast.enabled = false;

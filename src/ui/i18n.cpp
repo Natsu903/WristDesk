@@ -347,6 +347,17 @@ std::string translateStatusHint(const std::string& code, UiLocale locale) {
   if (code == "vrc_osc_send_failed") {
     return s("OSC 发送失败，请检查 VRChat OSC 设置", "OSC 傳送失敗，請檢查 VRChat OSC 設定", "OSC send failed, check VRChat OSC");
   }
+  if (code == "text_select_hint") {
+    return s("右手 A+扳机拖动复制，点按 B 粘贴（仅悬浮窗生效）",
+             "右手 A+扳機拖曳複製，點按 B 貼上（僅懸浮窗生效）",
+             "Right A+Trigger drag to copy, tap B to paste (floating window)");
+  }
+  if (code == "text_copied_to_clipboard") {
+    return s("已复制到剪贴板", "已複製到剪貼簿", "Copied to clipboard");
+  }
+  if (code == "pasted_from_clipboard") {
+    return s("已粘贴", "已貼上", "Pasted");
+  }
   return s("操作异常，请重试", "操作異常，請重試", "Action failed, please retry");
 }
 

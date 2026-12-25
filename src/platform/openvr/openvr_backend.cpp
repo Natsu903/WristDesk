@@ -506,6 +506,7 @@ domain::VoidResult SteamVrActions::loadManifest(const std::string& absoluteUtf8P
   vr::VRInput()->GetActionHandle("/actions/scroll/in/axis", &actAxis_);
   vr::VRInput()->GetActionHandle("/actions/panel_aux/in/secondary", &actSecondary_);
   vr::VRInput()->GetActionHandle("/actions/panel_aux/in/cancel", &actCancel_);
+  vr::VRInput()->GetActionHandle("/actions/panel_aux/in/text_select", &actTextSelect_);
   prevBlockedPanelLeft_ = false;
   prevBlockedPanelRight_ = false;
   prevBlockedScrollLeft_ = false;
@@ -679,6 +680,11 @@ app::ActionFrame SteamVrActions::update(
       vr::InputDigitalActionData_t can{};
       if (actCancel_ && vr::VRInput()->GetDigitalActionData(actCancel_, &can, sizeof(can), src) == vr::VRInputError_None && can.bActive) {
         dst.cancelJustPressed = can.bChanged && can.bState;
+      }
+
+      vr::InputDigitalActionData_t ts{};
+      if (actTextSelect_ && vr::VRInput()->GetDigitalActionData(actTextSelect_, &ts, sizeof(ts), src) == vr::VRInputError_None && ts.bActive) {
+        dst.textSelectDown = ts.bState;
       }
 
       vr::InputAnalogActionData_t ax{};

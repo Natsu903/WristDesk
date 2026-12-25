@@ -83,6 +83,14 @@ class Win32TextCommitter final : public app::ITextCommitter {
   domain::InputReceipt commit(const domain::TextDispatchCommand& cmd, const app::IFocusProbe& focus) override;
 };
 
+// Zero-lock privacy-safe clipboard checks (never reads clipboard content).
+std::uint32_t clipboardSequenceNumber();
+bool hasClipboardContent();
+
+// Sends Ctrl+C / Ctrl+V via SendInput with host modifier conflict check and paired KEYUP recovery.
+domain::InputReceipt sendCopyShortcut();
+domain::InputReceipt sendPasteShortcut();
+
 // Hidden top-level window (NOT HWND_MESSAGE!) so WM_DISPLAYCHANGE, TaskbarCreated,
 // and single-instance broadcast messages are all delivered properly (fixes B06, H06).
 class Win32Shell {

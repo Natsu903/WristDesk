@@ -67,6 +67,7 @@ struct DesktopChromeViewModel {
   domain::InputMode inputMode{domain::InputMode::Touch};
   bool viewOnly{false};
   std::string statusBanner;
+  std::string infoToast;
   std::uint32_t contentWidthPx{1920};
   std::uint32_t contentHeightPx{1080};
   domain::ActionId hoveredAction{domain::ActionId::None};
@@ -132,7 +133,7 @@ struct SettingsViewModel {
   bool rightHandBound{false};
   bool ledgerEmpty{true};
   std::string lastErrorId;
-  std::string versionText{"1.2.0"};
+  std::string versionText{"1.3.0"};
   bool confirmClearLearnOpen{false};
   bool suspended{false};
   bool isDashboard{false};

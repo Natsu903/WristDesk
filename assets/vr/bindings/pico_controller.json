@@ -139,6 +139,15 @@
           },
           "mode": "button",
           "path": "/user/hand/left/input/x"
+        },
+        {
+          "inputs": {
+            "click": {
+              "output": "/actions/panel_aux/in/text_select"
+            }
+          },
+          "mode": "button",
+          "path": "/user/hand/right/input/a"
         }
       ]
     }

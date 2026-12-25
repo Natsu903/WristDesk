@@ -103,6 +103,7 @@ class SteamVrActions final : public app::IActionSource {
   std::uint64_t actSecondary_{0};
   std::uint64_t actAxis_{0};
   std::uint64_t actCancel_{0};
+  std::uint64_t actTextSelect_{0};
   std::uint64_t actTick_{0};
   bool prevAnalogDownLeft_{false};
   bool prevAnalogDownRight_{false};

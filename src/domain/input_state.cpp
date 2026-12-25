@@ -145,6 +145,7 @@ std::vector<InputCommand> PointerRouter::releaseAll(const std::string& reason) {
   ownerControlKind_ = ControlKind::None;
   ownerAction_ = ActionId::None;
   ownerParam_ = 0;
+  ownerTextSelectCopy_ = false;
   if (phase_ != PointerPhase::Fault) {
     phase_ = PointerPhase::Idle;
   }
@@ -343,6 +344,7 @@ PointerRouter::StepResult PointerRouter::step(
       move.hand = ownerHand_;
       move.panel = ownerPanel_;
       move.panelUv = lastValidUv;
+      move.textSelectCopy = ownerTextSelectCopy_;
       move.sourceEpoch = ownerSourceEpoch;
       res.commands.push_back(std::move(move));
 
@@ -353,10 +355,12 @@ PointerRouter::StepResult PointerRouter::step(
         up.panel = ownerPanel_;
         up.panelUv = lastValidUv;
         up.mouseButton = ownerMouseButton_;
+        up.textSelectCopy = ownerTextSelectCopy_;
         up.sourceEpoch = ownerSourceEpoch;
         res.commands.push_back(std::move(up));
         ownerHand_ = Hand::None;
         ownerPanel_ = PanelKind::None;
+        ownerTextSelectCopy_ = false;
         phase_ = PointerPhase::Idle;
       } else {
         if (curHit && curHit->occludes()) {
@@ -370,6 +374,41 @@ PointerRouter::StepResult PointerRouter::step(
   }
 
   // No active ownership: arbitrate new press.
+  // Paste (tap Right B) ONLY works on the floating desktop window (not wrist preview)
+  // while controller focus is on DesktopContent.
+  const bool rightFocusOnFloatingDesk =
+      !ctx.desktopIsPreview &&
+      rightHit.has_value() && rightHit->valid() &&
+      rightHit->panel == PanelKind::Desktop &&
+      rightHit->controlKind == ControlKind::DesktopContent;
+  const bool leftFocusOnFloatingDesk =
+      !ctx.desktopIsPreview &&
+      leftHit.has_value() && leftHit->valid() &&
+      leftHit->panel == PanelKind::Desktop &&
+      leftHit->controlKind == ControlKind::DesktopContent;
+  const bool rightOccludesOtherPanel =
+      rightHit.has_value() && rightHit->occludes() && rightHit->panel != PanelKind::Desktop;
+  const bool activeFocusOnFloatingDesk =
+      rightFocusOnFloatingDesk || (leftFocusOnFloatingDesk && !rightOccludesOtherPanel);
+  if (!ctx.viewOnly && ctx.desktopFrameReady &&
+      activeFocusOnFloatingDesk &&
+      right.connected && right.poseValid && !waitReleaseRight_ &&
+      right.secondaryJustPressed) {
+    if (rightFocusOnFloatingDesk) lastActiveHand_ = Hand::Right;
+    const auto& targetHit = rightFocusOnFloatingDesk ? rightHit : leftHit;
+    InputCommand paste{};
+    paste.kind = InputCommandKind::PasteShortcut;
+    paste.hand = Hand::Right;
+    paste.panel = PanelKind::Desktop;
+    paste.panelUv = targetHit->panelUv;
+    paste.sourceEpoch = ctx.currentSourceEpoch;
+    res.commands.push_back(std::move(paste));
+    res.phase = PointerPhase::Hover;
+    res.hoverHand = rightFocusOnFloatingDesk ? Hand::Right : Hand::Left;
+    res.hoverHit = targetHit;
+    return res;
+  }
+
   // If both hands press in the same frame, prefer the non-watch hand (spec 8.1).
   const bool leftCanGrab =
       left.connected && left.poseValid && !waitReleaseLeft_ &&
@@ -471,7 +510,14 @@ PointerRouter::StepResult PointerRouter::step(
         ownerSourceEpoch = ctx.currentSourceEpoch;
         ownerLayoutRev = hit.layoutRevision;
 
-        if (ctx.inputMode == InputMode::Touch && st.selectJustPressed) {
+        // Holding Right A while pulling trigger on the floating window's DesktopContent
+        // temporarily drags with primary mouse button (Touch & Mouse) and auto-copies on release.
+        const bool startTextSelect =
+            !ctx.desktopIsPreview &&
+            hit.panel == PanelKind::Desktop &&
+            right.textSelectDown &&
+            st.selectJustPressed;
+        if (ctx.inputMode == InputMode::Touch && st.selectJustPressed && !startTextSelect) {
           lastActiveHand_ = winner;
           phase_ = PointerPhase::TouchContact;
           InputCommand c{};
@@ -487,11 +533,14 @@ PointerRouter::StepResult PointerRouter::step(
           return res;
         }
 
-        if (ctx.inputMode == InputMode::Mouse &&
-            (st.selectJustPressed || st.secondaryJustPressed)) {
+        if (startTextSelect ||
+            (ctx.inputMode == InputMode::Mouse &&
+             (st.selectJustPressed || st.secondaryJustPressed))) {
           lastActiveHand_ = winner;
           const std::uint64_t txId = nextTransactionId_++;
-          ownerMouseButton_ = st.selectJustPressed ? MouseButton::Primary : MouseButton::Secondary;
+          ownerMouseButton_ = startTextSelect ? MouseButton::Primary
+                              : (st.selectJustPressed ? MouseButton::Primary : MouseButton::Secondary);
+          ownerTextSelectCopy_ = startTextSelect;
           phase_ = PointerPhase::MouseDrag;
 
           InputCommand move{};
@@ -500,6 +549,7 @@ PointerRouter::StepResult PointerRouter::step(
           move.hand = winner;
           move.panel = hit.panel;
           move.panelUv = hit.panelUv;
+          move.textSelectCopy = startTextSelect;
           move.sourceEpoch = ctx.currentSourceEpoch;
           res.commands.push_back(std::move(move));
 
@@ -510,6 +560,7 @@ PointerRouter::StepResult PointerRouter::step(
           down.panel = hit.panel;
           down.panelUv = hit.panelUv;
           down.mouseButton = ownerMouseButton_;
+          down.textSelectCopy = startTextSelect;
           down.sourceEpoch = ctx.currentSourceEpoch;
           res.commands.push_back(std::move(down));
           res.activeHit = hit;

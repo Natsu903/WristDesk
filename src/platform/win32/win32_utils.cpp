@@ -530,6 +530,70 @@ domain::InputReceipt Win32TextCommitter::commit(
   return rc;
 }
 
+std::uint32_t clipboardSequenceNumber() {
+  return static_cast<std::uint32_t>(GetClipboardSequenceNumber());
+}
+
+bool hasClipboardContent() {
+  return CountClipboardFormats() > 0;
+}
+
+namespace {
+
+domain::InputReceipt sendCtrlKeyShortcut(std::uint16_t vk, const char* op) {
+  domain::InputReceipt rc{};
+  rc.operation = op;
+
+  if (((GetAsyncKeyState(VK_CONTROL) & 0x8000) != 0) ||
+      ((GetAsyncKeyState(VK_MENU) & 0x8000) != 0) ||
+      ((GetAsyncKeyState(VK_LWIN) & 0x8000) != 0) ||
+      ((GetAsyncKeyState(VK_RWIN) & 0x8000) != 0)) {
+    rc.errorDomain = domain::ErrorDomain::Input;
+    rc.operation = "modifier_conflict";
+    return rc;
+  }
+
+  INPUT inputs[4]{};
+  inputs[0].type = INPUT_KEYBOARD;
+  inputs[0].ki.wVk = VK_CONTROL;
+  inputs[1].type = INPUT_KEYBOARD;
+  inputs[1].ki.wVk = vk;
+  inputs[2].type = INPUT_KEYBOARD;
+  inputs[2].ki.wVk = vk;
+  inputs[2].ki.dwFlags = KEYEVENTF_KEYUP;
+  inputs[3].type = INPUT_KEYBOARD;
+  inputs[3].ki.wVk = VK_CONTROL;
+  inputs[3].ki.dwFlags = KEYEVENTF_KEYUP;
+
+  rc.requested = 4;
+  rc.succeeded = SendInput(4, inputs, sizeof(INPUT));
+  if (rc.succeeded != rc.requested) {
+    rc.errorDomain = domain::ErrorDomain::Input;
+    rc.nativeError = static_cast<std::int32_t>(GetLastError());
+    // Release any keys left down in reverse order so Ctrl/key can never stay stuck.
+    if (rc.succeeded == 2) {
+      if (SendInput(2, &inputs[2], sizeof(INPUT)) != 2) {
+        rc.fatalFault = true;
+      }
+    } else if (rc.succeeded == 1 || rc.succeeded == 3) {
+      if (SendInput(1, &inputs[3], sizeof(INPUT)) != 1) {
+        rc.fatalFault = true;
+      }
+    }
+  }
+  return rc;
+}
+
+}  // namespace
+
+domain::InputReceipt sendCopyShortcut() {
+  return sendCtrlKeyShortcut('C', "copy_shortcut");
+}
+
+domain::InputReceipt sendPasteShortcut() {
+  return sendCtrlKeyShortcut('V', "paste_shortcut");
+}
+
 namespace {
 
 struct ShellThunkData {

@@ -166,6 +166,7 @@ struct HandActionState {
   bool secondaryJustPressed{false};
   bool secondaryJustReleased{false};
   bool cancelJustPressed{false};
+  bool textSelectDown{false};
   Vec2 axis{};  // x: scale / horizontal, y: scroll / distance
 };
 
@@ -186,6 +187,7 @@ enum class InputCommandKind : std::uint8_t {
   MouseButtonDown,
   MouseButtonUp,
   MouseWheel,
+  PasteShortcut,
   ReleaseAll,
 };
 
@@ -204,6 +206,7 @@ struct InputCommand {
   Vec2 panelUv{};
   Vec2 axis{};
   MouseButton mouseButton{MouseButton::Primary};
+  bool textSelectCopy{false};
   bool insideControl{true};
   bool emitHaptic{false};
   SourceEpoch sourceEpoch{};
@@ -325,6 +328,7 @@ class PointerRouter {
   ActionId ownerAction_{ActionId::None};
   std::uint32_t ownerParam_{0};
   MouseButton ownerMouseButton_{MouseButton::Primary};
+  bool ownerTextSelectCopy_{false};
   SourceEpoch ownerSourceEpoch{};
   LayoutRevision ownerLayoutRev{};
   std::uint64_t nextTransactionId_{1};
