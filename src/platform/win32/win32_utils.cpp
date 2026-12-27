@@ -500,15 +500,37 @@ domain::InputReceipt Win32TextCommitter::commit(
     }
   } else if (cmd.kind == domain::TextDispatchKind::VirtualKey) {
     const DWORD ext = cmd.extendedKey ? KEYEVENTF_EXTENDEDKEY : 0;
-    INPUT down{};
-    down.type = INPUT_KEYBOARD;
-    down.ki.wVk = cmd.vkCode;
-    down.ki.dwFlags = ext;
-    inputs.push_back(down);
+    if (cmd.ctrlModifier) {
+      inputs.reserve(4);
+      INPUT ctrlDown{};
+      ctrlDown.type = INPUT_KEYBOARD;
+      ctrlDown.ki.wVk = VK_CONTROL;
+      inputs.push_back(ctrlDown);
 
-    INPUT up = down;
-    up.ki.dwFlags = ext | KEYEVENTF_KEYUP;
-    inputs.push_back(up);
+      INPUT keyDown{};
+      keyDown.type = INPUT_KEYBOARD;
+      keyDown.ki.wVk = cmd.vkCode;
+      keyDown.ki.dwFlags = ext;
+      inputs.push_back(keyDown);
+
+      INPUT keyUp = keyDown;
+      keyUp.ki.dwFlags = ext | KEYEVENTF_KEYUP;
+      inputs.push_back(keyUp);
+
+      INPUT ctrlUp = ctrlDown;
+      ctrlUp.ki.dwFlags = KEYEVENTF_KEYUP;
+      inputs.push_back(ctrlUp);
+    } else {
+      INPUT down{};
+      down.type = INPUT_KEYBOARD;
+      down.ki.wVk = cmd.vkCode;
+      down.ki.dwFlags = ext;
+      inputs.push_back(down);
+
+      INPUT up = down;
+      up.ki.dwFlags = ext | KEYEVENTF_KEYUP;
+      inputs.push_back(up);
+    }
   }
 
   if (inputs.empty()) return rc;
@@ -518,8 +540,19 @@ domain::InputReceipt Win32TextCommitter::commit(
     rc.errorDomain = domain::ErrorDomain::Input;
     rc.nativeError = static_cast<std::int32_t>(GetLastError());
     rc.operation = (rc.succeeded > 0) ? "text_partial_failed" : "text_send_failed";
-    // If an odd number of events succeeded, send ONLY the paired KEYUP for the unpaired DOWN (fixes B04/R07!).
-    if ((rc.succeeded % 2) == 1 && rc.succeeded < inputs.size()) {
+    if (cmd.kind == domain::TextDispatchKind::VirtualKey && cmd.ctrlModifier) {
+      // Release any keys left down in reverse order so Ctrl/key cannot stay stuck.
+      if (rc.succeeded == 2) {
+        if (SendInput(2, &inputs[2], sizeof(INPUT)) != 2) {
+          rc.fatalFault = true;
+        }
+      } else if (rc.succeeded == 1 || rc.succeeded == 3) {
+        if (SendInput(1, &inputs[3], sizeof(INPUT)) != 1) {
+          rc.fatalFault = true;
+        }
+      }
+    } else if ((rc.succeeded % 2) == 1 && rc.succeeded < inputs.size()) {
+      // If an odd number of events succeeded, send ONLY the paired KEYUP for the unpaired DOWN (fixes B04/R07!).
       INPUT pairingUp = inputs[rc.succeeded];
       pairingUp.ki.dwFlags |= KEYEVENTF_KEYUP;
       if (SendInput(1, &pairingUp, sizeof(INPUT)) != 1) {

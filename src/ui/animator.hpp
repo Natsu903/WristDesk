@@ -134,4 +134,38 @@ class PoseSpringTrack {
   float rotVel_{0.0f};
 };
 
+// Spring-damped Apple Dynamic Island morph track (0.0 collapsed -> 1.0 expanded).
+class DynamicIslandTrack {
+ public:
+  static constexpr float kOpenZeta = 0.82f;
+  static constexpr float kOpenOmega = 24.0f;
+  static constexpr double kCloseSec = 0.150;
+
+  void open();
+  void close();
+  void closeImmediate();
+
+  // Returns true if progress or alpha changed during this step.
+  bool advance(double dtSec);
+
+  bool isVisible() const;
+  bool isActive() const;
+  float progress() const;
+  float alpha() const;
+
+ private:
+  enum class Mode : std::uint8_t {
+    Closed = 0,
+    Opening,
+    Open,
+    Closing,
+  };
+
+  Mode mode_{Mode::Closed};
+  float progress_{0.0f};
+  float vel_{0.0f};
+  float closeStartT_{0.0f};
+  float closeProgress_{1.0f};
+};
+
 }  // namespace wd::ui

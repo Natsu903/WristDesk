@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.28)
-project(WristDesk VERSION 1.3.0 LANGUAGES CXX)
+project(WristDesk VERSION 1.4.0 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -41,6 +41,7 @@ endfunction()
 set(WD_STAGED_ASSETS_DIR "${CMAKE_BINARY_DIR}/staged_assets")
 file(GLOB_RECURSE WD_VR_ASSET_INPUTS CONFIGURE_DEPENDS "${CMAKE_SOURCE_DIR}/assets/vr/*")
 file(GLOB_RECURSE WD_IME_ASSET_INPUTS CONFIGURE_DEPENDS "${CMAKE_SOURCE_DIR}/assets/ime/*")
+file(GLOB_RECURSE WD_ASR_ASSET_INPUTS CONFIGURE_DEPENDS "${CMAKE_SOURCE_DIR}/assets/asr/*")
 file(GLOB WD_ICON_ASSET_INPUTS CONFIGURE_DEPENDS "${CMAKE_SOURCE_DIR}/assets/icons/*.png" "${CMAKE_SOURCE_DIR}/assets/icons/*.ico")
 set(WD_ASSET_STAMP "${WD_STAGED_ASSETS_DIR}/wristdesk.vrmanifest")
 
@@ -54,6 +55,7 @@ add_custom_command(
     "${WD_STAGED_ASSETS_DIR}/assets/ime/default.yaml"
     "${WD_STAGED_ASSETS_DIR}/assets/ime/wristdesk_pinyin.schema.yaml"
     "${WD_STAGED_ASSETS_DIR}/assets/ime/pinyin_simp.dict.yaml"
+    "${WD_STAGED_ASSETS_DIR}/assets/asr/silero_vad.onnx"
     "${WD_STAGED_ASSETS_DIR}/assets/icons/app_icon.png"
     "${WD_STAGED_ASSETS_DIR}/assets/icons/dashboard_thumb.png"
     "${WD_STAGED_ASSETS_DIR}/assets/icons/wristdesk.ico"
@@ -61,6 +63,7 @@ add_custom_command(
   COMMAND "${Python3_EXECUTABLE}" "${CMAKE_SOURCE_DIR}/cmake/stage_vr_assets.py"
     --src-vr "${CMAKE_SOURCE_DIR}/assets/vr"
     --src-ime "${CMAKE_SOURCE_DIR}/assets/ime"
+    --src-asr "${CMAKE_SOURCE_DIR}/assets/asr"
     --src-icons "${CMAKE_SOURCE_DIR}/assets/icons"
     --out-dir "${WD_STAGED_ASSETS_DIR}"
     --app-key "${WRISTDESK_APP_KEY}"
@@ -70,8 +73,9 @@ add_custom_command(
     "${CMAKE_SOURCE_DIR}/cmake/stage_vr_assets.py"
     ${WD_VR_ASSET_INPUTS}
     ${WD_IME_ASSET_INPUTS}
+    ${WD_ASR_ASSET_INPUTS}
     ${WD_ICON_ASSET_INPUTS}
-  COMMENT "Staging and validating WristDesk VR/IME/icon assets (${WRISTDESK_APP_KEY})"
+  COMMENT "Staging and validating WristDesk VR/IME/ASR/icon assets (${WRISTDESK_APP_KEY})"
   VERBATIM
 )
 
@@ -79,6 +83,7 @@ add_custom_target(wd_stage_assets ALL DEPENDS
   "${WD_STAGED_ASSETS_DIR}/wristdesk.vrmanifest"
   "${WD_STAGED_ASSETS_DIR}/assets/vr/actions.json"
   "${WD_STAGED_ASSETS_DIR}/assets/vr/bindings/pico_controller.json"
+  "${WD_STAGED_ASSETS_DIR}/assets/asr/silero_vad.onnx"
   "${WD_STAGED_ASSETS_DIR}/assets/icons/app_icon.png"
   "${WD_STAGED_ASSETS_DIR}/assets/icons/dashboard_thumb.png"
   "${WD_STAGED_ASSETS_DIR}/assets/icons/wristdesk.ico"
@@ -128,11 +133,15 @@ wd_apply_warnings(wd_ui)
 set(OPENVR_ROOT "${CMAKE_SOURCE_DIR}/third_party/openvr")
 set(NLOHMANN_ROOT "${CMAKE_SOURCE_DIR}/third_party/nlohmann_json")
 set(LIBRIME_ROOT "${CMAKE_SOURCE_DIR}/third_party/librime/dist")
+set(SHERPA_ONNX_ROOT "${CMAKE_SOURCE_DIR}/third_party/sherpa_onnx")
 
 add_library(wd_platform STATIC
   src/platform/storage/json_store.cpp
   src/platform/win32/win32_utils.cpp
   src/platform/ime/rime_engine.cpp
+  src/platform/voice/wasapi_capture.cpp
+  src/platform/voice/voice_model_manager.cpp
+  src/platform/voice/sherpa_voice_engine.cpp
   src/platform/openvr/openvr_backend.cpp
   src/platform/graphics/d3d11_renderer.cpp
   src/platform/capture/wgc_capture.cpp
@@ -143,6 +152,7 @@ target_include_directories(wd_platform SYSTEM PRIVATE
   "${OPENVR_ROOT}/headers"
   "${NLOHMANN_ROOT}"
   "${LIBRIME_ROOT}/include"
+  "${SHERPA_ONNX_ROOT}/include"
 )
 target_link_libraries(wd_platform PUBLIC
   wd_ui
@@ -158,6 +168,7 @@ target_link_libraries(wd_platform PUBLIC
   user32
   shell32
   ole32
+  winhttp
   wtsapi32
   shcore
   ws2_32
@@ -173,6 +184,12 @@ function(wd_sync_runtime_dir target_name)
       "${OPENVR_ROOT}/bin/win64/openvr_api.dll" "$<TARGET_FILE_DIR:${target_name}>/openvr_api.dll"
     COMMAND ${CMAKE_COMMAND} -E copy_if_different
       "${LIBRIME_ROOT}/lib/rime.dll" "$<TARGET_FILE_DIR:${target_name}>/rime.dll"
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different
+      "${SHERPA_ONNX_ROOT}/lib/sherpa-onnx-c-api.dll" "$<TARGET_FILE_DIR:${target_name}>/sherpa-onnx-c-api.dll"
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different
+      "${SHERPA_ONNX_ROOT}/lib/onnxruntime.dll" "$<TARGET_FILE_DIR:${target_name}>/onnxruntime.dll"
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different
+      "${SHERPA_ONNX_ROOT}/lib/onnxruntime_providers_shared.dll" "$<TARGET_FILE_DIR:${target_name}>/onnxruntime_providers_shared.dll"
     COMMAND ${CMAKE_COMMAND} -E copy_if_different
       "${WD_STAGED_ASSETS_DIR}/wristdesk.vrmanifest" "$<TARGET_FILE_DIR:${target_name}>/wristdesk.vrmanifest"
     COMMAND ${CMAKE_COMMAND} -E copy_directory
@@ -250,6 +267,9 @@ install(TARGETS WristDesk WristDeskDiag WristDeskSpikes RUNTIME DESTINATION ".")
 install(FILES
   "${OPENVR_ROOT}/bin/win64/openvr_api.dll"
   "${LIBRIME_ROOT}/lib/rime.dll"
+  "${SHERPA_ONNX_ROOT}/lib/sherpa-onnx-c-api.dll"
+  "${SHERPA_ONNX_ROOT}/lib/onnxruntime.dll"
+  "${SHERPA_ONNX_ROOT}/lib/onnxruntime_providers_shared.dll"
   "${WD_STAGED_ASSETS_DIR}/wristdesk.vrmanifest"
   "${CMAKE_SOURCE_DIR}/packaging/README.zh-CN.md"
   DESTINATION "."

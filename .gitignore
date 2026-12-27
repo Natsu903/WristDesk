@@ -50,3 +50,6 @@ __pycache__/
 *.pyc
 Thumbs.db
 .DS_Store
+
+# Pre-bundled SenseVoice-Small INT8 ONNX model (~226MB, exceeds GitHub 100MB limit; bundled into Release installer)
+assets/asr/sense-voice/

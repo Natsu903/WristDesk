@@ -9,7 +9,7 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/Version-v1.3.0-0A84FF?style=flat-square" alt="v1.3.0" />
+  <img src="https://img.shields.io/badge/Version-v1.4.0-0A84FF?style=flat-square" alt="v1.4.0" />
   <img src="https://img.shields.io/badge/Platform-Windows%20x64-0A84FF?style=flat-square" alt="Windows x64" />
   <img src="https://img.shields.io/badge/Runtime-SteamVR%20%2F%20OpenVR-1C1C1E?style=flat-square" alt="SteamVR" />
   <img src="https://img.shields.io/badge/C%2B%2B-20%20%7C%20Direct3D%2011-0A84FF?style=flat-square" alt="C++20" />
@@ -28,7 +28,15 @@
 
 ---
 
-## 能做到的事（v1.3.0）
+## 能做到的事（v1.4.0）
+
+- **离线语音转文字 + 苹果灵动岛风格微浮窗**
+  - 键盘第 4 行空格右侧新增 `🎤` 麦克风按钮，点击后从该按钮处以弹簧动效展开深黑磨砂**灵动岛胶囊**（不遮挡按键、微前凸 3D 景深、随键盘刚性跟随）。
+  - 支持 **7 柱实时声波律动 / 暂停继续**、**WASAPI 麦克风下拉列表热切换**（自动记住选择）、**带长按连发的 `⌫ 退格` 键**，同时适配桌面焦点与 VRChat OSC 草稿模式。
+  - 内置 `sherpa-onnx` v2.0.4 + 阿里原版 `SenseVoice-Small INT8` + `Silero VAD`（中英混输 + 自动标点/ITN）；**严格懒加载**（未开语音时 0 额外占用），关闭灵动岛 45 秒空闲或收起键盘后**自动卸载模型归还约 274MB 内存**。
+- **键盘 `Ctrl` 键与拼音 `Enter` 上屏英文**
+  - 键盘左下角新增两态单次生效 **`Ctrl` 键**（点一次高亮，按任意组合键后自动取消；中文模式下自动绕过拼音发送 `Ctrl+C/V/A/Z/X/S` 等快捷键；VRC 模式下 `Ctrl+Backspace` 清空草稿）。
+  - 拼音组词状态下按 **`Enter`** 直接上屏对应原始英文字母（不发换行），按 **`Space`** 仍选第一候选词。
 
 - **悬浮窗快捷框选复制与粘贴**
   - 仅在空间悬浮窗（非腕上预览）且手柄焦点位于桌面内容区时生效，触控与鼠标模式均可使用：
@@ -80,16 +88,18 @@
 
 ## 安装与升级方法
 
-### 方式一：安装包安装（推荐）
+### 方式一：安装包安装（推荐，提供双版本）
 
-1. 前往 GitHub [Releases](../../releases) 页面下载最新的 **`WristDesk-1.3.0-Setup.exe`**。
-2. 双击运行安装向导，选择语言（简体中文 / 繁體中文 / English），按提示选择安装目录及是否创建桌面快捷方式（安装包已内置 Visual C++ 运行库 `vc_redist.x64.exe`，缺失时会自动静默安装）。
-3. **自动升级清理**：`WristDesk-1.3.0-Setup.exe` 在安装前会自动静默清理旧版本（含不同安装路径与旧版注册表残留），再干净覆盖安装，并完整保留 `%LOCALAPPDATA%\WristDesk\` 中的用户配置，不再出现双版本共存。
+1. 前往 GitHub [Releases](../../releases) 页面按需选择下载：
+   - **`WristDesk-1.4.0-Setup.exe`（轻量在线版）**：不含 ~226MB 离线语音模型，下载体积小巧；首次点击键盘 `🎤` 按钮时可在灵动岛内一键自动联网下载模型并热加载。
+   - **`WristDesk-1.4.0-Full-Setup.exe`（离线全量版）**：完整预置 `vc_redist.x64.exe`、`sherpa-onnx` 与阿里原版 `SenseVoice-Small INT8` 离线语音模型，安装后 100% 离线开箱即用。
+2. 双击运行安装向导，选择语言（简体中文 / 繁體中文 / English），按提示选择安装目录（**请使用纯英文路径**，如默认 `C:\Program Files\WristDesk`，避免 SteamVR 自启动遇到非 ASCII 路径问题）。
+3. **自动升级清理**：两个安装包均会在安装前自动静默清理旧版本（含不同安装路径与旧版注册表残留），再干净覆盖安装，并完整保留 `%LOCALAPPDATA%\WristDesk\` 中的用户配置。
 4. 先启动 **SteamVR**，再从桌面/开始菜单启动 **WristDesk**。
 
 ### 方式二：从源码编译
 
-下载 **`WristDesk-1.3.0-source.zip`** 或克隆仓库。源码包已精简保留了 Windows x64 编译所需的最小第三方依赖（`OpenVR`、`librime`、`nlohmann_json`、`rime-pinyin-simp`），无需额外下载即可直接构建。
+下载 **`WristDesk-1.4.0-source.zip`** 或克隆仓库。源码包已精简保留了 Windows x64 编译所需的最小第三方依赖（`OpenVR`、`librime`、`sherpa-onnx` 运行库与头文件、`nlohmann_json`、`rime-pinyin-simp`），无需额外下载即可直接构建。
 
 **前置工具**：
 - Visual Studio 2022 / 2026（勾选「使用 C++ 的桌面开发」，含 MSVC x64 与 Windows SDK）
@@ -227,6 +237,7 @@ third_party/    # 最小化 Windows x64 构建依赖
 - [OpenVR](https://github.com/ValveSoftware/openvr)（BSD-3-Clause）
 - [librime](https://github.com/rime/librime)（BSD-3-Clause）
 - [rime-pinyin-simp](https://github.com/rime/rime-pinyin-simp)（Apache-2.0）
+- [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx)（Apache-2.0）
 - [nlohmann/json](https://github.com/nlohmann/json)（MIT）
 - [Lucide Icons](https://lucide.dev/)（ISC）
 
@@ -241,9 +252,12 @@ third_party/    # 最小化 Windows x64 构建依赖
 
 ## English Overview & Quick Start
 
-**WristDesk v1.3.0** is a lightweight native Windows x64 SteamVR overlay for viewing/controlling your desktop in VR, typing Chinese offline with `librime`, and sending messages directly to the **VRChat OSC chatbox**.
+**WristDesk v1.4.0** is a lightweight native Windows x64 SteamVR overlay for viewing/controlling your desktop in VR, typing Chinese offline with `librime`, dictating offline with `sherpa-onnx` SenseVoice, and sending messages directly to the **VRChat OSC chatbox**.
 
-### Key Highlights (v1.3.0)
+### Key Highlights (v1.4.0)
+- **Offline Speech-to-Text + Apple Dynamic Island Popover**: Tap the `🎤` mic key next to Space to spring-morph a dark frosted Dynamic Island capsule anchored to the mic key, featuring a live 7-bar reactive waveform (pause/resume), expandable WASAPI microphone picker (persisted to `settings.json`), hold-to-repeat Backspace, and seamless Desktop & VRChat OSC draft support. Powered by `sherpa-onnx` v2.0.4 + Alibaba `SenseVoice-Small INT8` + `Silero VAD` with strict lazy loading (0 idle overhead) and automatic model unload (~274 MB reclaimed after 45s idle or hiding the keyboard).
+- **One-Shot `Ctrl` Key & Raw-English `Enter` in Pinyin**: Two-state one-shot `Ctrl` modifier on row 4 (bypasses Rime in Chinese mode to send `Ctrl+C/V/A/Z/X/S`, arrows, etc.; `Ctrl+Backspace` clears VRC draft). Pressing `Enter` while composing pinyin now commits the raw English/ASCII letters directly without a newline (`Space` still selects the 1st candidate).
+- **Two Installer Editions**: **`WristDesk-1.4.0-Setup.exe`** (lightweight; downloads the ~155 MB offline model on demand inside the Dynamic Island) and **`WristDesk-1.4.0-Full-Setup.exe`** (all-in-one offline installer with SenseVoice INT8 pre-bundled).
 - **Floating-Window Text Select Copy & Paste**: Active only on the floating desktop window (not wrist preview) when controller focus is over desktop content (both Touch and Mouse modes). Hold **Right A + Trigger drag** to select text and auto-copy on release (`Ctrl+C`), or tap **Right B** to paste (`Ctrl+V`). A brief hint bubble pops up on the first floating-window open after each restart and auto-dismisses after ~4.5s.
 - **Trilingual UI & Installer**: Switch between **简体中文 / 繁體中文 / English** live under **Settings → System** (saved automatically). The Inno Setup installer also supports all three languages.
 - **Zero-Conflict VRChat OSC Chatbox**: Toggle **Desktop / VRC Chat** right from row 4 of the VR keyboard. Compose up to 144 characters with cursor navigation, clear/send/clear-box, typing indicator sync, and rate-limited draft preservation. Uses a send-only unbound ephemeral UDP socket + passive read-only DNS-SD (never binds ports `9000` / `9001` / `5353`, no OSCQuery server, never touches `VRChat.exe`), fully compatible with VRCFaceTracking and VRCOSC. Override `vrcOscHost` / `vrcOscPort` in `%LOCALAPPDATA%\WristDesk\settings.json` if needed.
@@ -252,8 +266,8 @@ third_party/    # 最小化 Windows x64 构建依赖
 - **Wrist-First Ergonomics & Custom Quality**: Grip anywhere to grab/move windows (with soft blue edge glow and normal-axis push/pull), `0.45 m` free-drag & snap on both the watch and wrist preview, configurable FPS (`15–90`) and resolution cap (`720p–4K`), 25 Lucide vector icons, and no-conflict VRChat input blocking.
 
 ### Quick Start
-1. Download **`WristDesk-1.3.0-Setup.exe`** from [Releases](../../releases) and run it. Upgrading automatically removes older WristDesk installations silently while preserving `%LOCALAPPDATA%\WristDesk\`.
+1. Download either **`WristDesk-1.4.0-Setup.exe`** (lightweight, on-demand voice model download) or **`WristDesk-1.4.0-Full-Setup.exe`** (offline all-in-one with pre-bundled voice model) from [Releases](../../releases) and run it. Upgrading automatically removes older WristDesk installations silently while preserving `%LOCALAPPDATA%\WristDesk\`.
 2. Start **SteamVR** first, then launch **WristDesk** (no admin privileges required).
 3. Raise your left wrist to open the watch menu: expand the desktop, toggle the keyboard (Desktop / VRC Chat), switch hands, recall panels, or open **Settings**.
 4. To recall panels without a default controller binding, use the watch button, Settings, Windows tray menu, or SteamVR Dashboard — or assign your own binding under **SteamVR Settings → Controllers → Manage Controller Bindings**.
-5. For building from source, extract **`WristDesk-1.3.0-source.zip`**, run `cmake --preset windows-x64`, `cmake --build --preset x64-release`, and `cmake --install out/build/windows-x64 --config Release --prefix out/stage`.
+5. For building from source, extract **`WristDesk-1.4.0-source.zip`**, run `cmake --preset windows-x64`, `cmake --build --preset x64-release`, and `cmake --install out/build/windows-x64 --config Release --prefix out/stage`.

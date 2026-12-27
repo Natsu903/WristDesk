@@ -1,6 +1,17 @@
-# WristDesk v1.3.0 使用说明
+# WristDesk v1.4.0 使用说明
 
-**WristDesk** 是面向 SteamVR（含 PC 串流的 VRChat）的原生 Windows x64 桌面、VRChat OSC 聊天框与离线简体中文拼音键盘覆盖层工具。
+**WristDesk** 是面向 SteamVR（含 PC 串流的 VRChat）的原生 Windows x64 桌面、VRChat OSC 聊天框与离线简体中文拼音/语音键盘覆盖层工具。
+
+## v1.4.0 主要更新
+- **离线语音转文字 + 苹果灵动岛风格微浮窗**：
+  - 键盘第 4 行空格右侧新增 `🎤` 麦克风按钮，点击后从按钮位置带弹簧动效平滑展开深黑磨砂灵动岛胶囊（独立高优先级浮窗，不遮挡按键、随键盘移动刚性跟随）。
+  - 内置实时 7 柱声波律动 / 暂停继续、WASAPI 麦克风列表下拉热切换（自动持久化到 `settings.json`）、带长按连发的 `⌫ 退格` 键与关闭按钮，同时支持桌面输入框与 VRChat OSC 草稿模式。
+  - 采用 `sherpa-onnx` v2.0.4 + 阿里原版 `SenseVoice-Small INT8 (2024-07-17)` + `Silero VAD`，支持中英日韩粤混输与自动标点/数字规范化；**严格懒加载**（平时待机 0 额外内存/CPU 开销），关闭灵动岛 45 秒空闲或收起键盘后**自动卸载模型释放约 274MB 内存**。
+- **两态单次生效 `Ctrl` 键**：键盘左下角新增 `Ctrl` 键，点按一次高亮生效，再按任意组合键（`C/V/A/Z/X/S/F`、数字、方向键、回车、退格、Tab 等）自动发送 `Ctrl + 键` 并取消高亮；中文模式下自动绕过 Rime 拼音。
+- **拼音组词态 `Enter` 直接上屏英文字母**：输入拼音后按 `Enter` 直接提交原始英文字母并清空组词会话（不发送换行），按 `Space` 仍选第一候选词，符合主流中文输入法习惯。
+- **双版本安装包**：
+  - **`WristDesk-1.4.0-Setup.exe`（轻量在线版）**：不含大体积语音模型，安装包轻巧；首次点击 `🎤` 灵动岛时可一键自动联网下载模型到 `%LOCALAPPDATA%\WristDesk\models\sense-voice\` 并热加载。
+  - **`WristDesk-1.4.0-Full-Setup.exe`（离线全量版）**：完整内置 VC++ 运行库、`sherpa-onnx` 运行库与 SenseVoice INT8 模型，安装即 100% 离线开箱即用。
 
 ## v1.3.0 主要更新
 - **悬浮窗一键框选复制与粘贴**：仅在空间悬浮窗（非腕上预览）且手柄焦点位于桌面内容区时生效：
@@ -48,4 +59,4 @@
 2. 卸载向导可选择是否同时删除 `%LOCALAPPDATA%\WristDesk\` 中的个人配置与日志。
 
 ## 开源许可
-第三方许可文本位于 `licenses/` 目录（OpenVR BSD-3-Clause、librime BSD-3-Clause、rime-pinyin-simp Apache-2.0、nlohmann/json MIT、Lucide Icons ISC）。
+第三方许可文本位于 `licenses/` 目录（OpenVR BSD-3-Clause、librime BSD-3-Clause、rime-pinyin-simp Apache-2.0、sherpa-onnx Apache-2.0、nlohmann/json MIT、Lucide Icons ISC）。

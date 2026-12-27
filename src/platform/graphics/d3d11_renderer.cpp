@@ -256,7 +256,7 @@ struct D3D11Renderer::Impl {
   ComPtr<ID3D11Buffer> psParams;
   ComPtr<ID3D11BlendState> premulBlendState;
 
-  std::array<CachedPanelTarget, 6> uiTargets{};
+  std::array<CachedPanelTarget, 7> uiTargets{};
   std::array<CachedPanelTarget, 2> desktopOutput{};
   std::size_t desktopWriteIdx{0};
   CachedPanelTarget testCardTarget{};
@@ -905,6 +905,50 @@ struct D3D11Renderer::Impl {
       return;
     }
 
+    if (it.style == ui::ItemStyle::VoiceIslandMicRow) {
+      const ui::Color idleBg = it.selected ? ui::Color::rgba(0xFF, 0xFF, 0xFF, 0x1E) : ui::theme::kTransparent;
+      const ui::Color hoverBg = it.selected ? ui::Color::rgba(0xFF, 0xFF, 0xFF, 0x29) : ui::Color::rgba(0xFF, 0xFF, 0xFF, 0x14);
+      const ui::Color pressBg = it.selected ? ui::Color::rgba(0xFF, 0xFF, 0xFF, 0x36) : ui::Color::rgba(0xFF, 0xFF, 0xFF, 0x24);
+      const ui::Color rowBg = anim
+                                  ? lerpColor(lerpColor(idleBg, hoverBg, av.hoverT), pressBg, av.pressT)
+                                  : (it.pressed ? pressBg : (it.hovered ? hoverBg : idleBg));
+      if (rowBg.a > 0) {
+        brush->SetColor(toD2DColor(rowBg));
+        drawShape(rect, it.cornerRadius, it.useSquircle, brush.Get(), nullptr, 0.0f);
+      }
+
+      float textLeft = rect.left + 16.0f;
+      float textRight = rect.right - 16.0f;
+      if (it.hasStatusDot) {
+        brush->SetColor(toD2DColor(it.statusDotColor));
+        d2dContext->FillEllipse(
+            D2D1::Ellipse(D2D1::Point2F(rect.left + 18.0f, midY), 4.0f, 4.0f), brush.Get());
+        textLeft = rect.left + 32.0f;
+      }
+      if (!it.trailingIconName.empty()) {
+        const ui::Color checkColor = (it.selected && it.trailingIconName == "check")
+                                         ? ui::theme::kGreen
+                                         : ui::theme::kLabelSecondary;
+        drawVectorIcon(it.trailingIconName, rect.right - 22.0f, midY, 18.0f, checkColor);
+        textRight = rect.right - 44.0f;
+      }
+      if (!it.secondaryLabel.empty()) {
+        const std::wstring wSec = utf8ToWide(it.secondaryLabel);
+        auto* secFmt = getTextFormat(13.5f, false, false);
+        const float secW = std::min(140.0f, measureTextWidth(wSec, secFmt) + 8.0f);
+        const D2D1_RECT_F sr = D2D1::RectF(
+            std::max(textLeft, textRight - secW), rect.top, textRight, rect.bottom);
+        drawTextAligned(wSec, sr, 13.5f, false, DWRITE_TEXT_ALIGNMENT_TRAILING, ui::theme::kLabelSecondary);
+        textRight = std::max(textLeft + 1.0f, sr.left - 10.0f);
+      }
+      if (!it.label.empty()) {
+        const D2D1_RECT_F tr = D2D1::RectF(textLeft, rect.top, std::max(textLeft + 1.0f, textRight), rect.bottom);
+        drawTextAligned(
+            utf8ToWide(it.label), tr, it.fontSize, it.bold, DWRITE_TEXT_ALIGNMENT_LEADING, it.fg);
+      }
+      return;
+    }
+
     if (it.style == ui::ItemStyle::Toggle) {
       if (anim) {
         const ui::Color rowBg = lerpColor(
@@ -1043,6 +1087,85 @@ struct D3D11Renderer::Impl {
     }
   }
 
+  // Apple Dynamic Island obsidian material with reactive ambient rim.
+  void drawDynamicIslandSurface(const D2D1_RECT_F& rect, float r, bool speechDetected, bool waveActive) {
+    const float w = rect.right - rect.left;
+    const float h = rect.bottom - rect.top;
+    if (w <= 2.0f || h <= 2.0f) return;
+
+    const D2D1_RECT_F innerRect = D2D1::RectF(
+        rect.left + 1.0f, rect.top + 1.0f, rect.right - 1.0f, rect.bottom - 1.0f);
+    const float innerR = std::max(0.0f, r - 1.0f);
+
+    // 1. Soft ambient glow/shadow halo
+    if (speechDetected || waveActive) {
+      const ui::Color glowCol = speechDetected
+                                    ? ui::Color::rgba(0x30, 0xD1, 0x58, 0x38)
+                                    : ui::Color::rgba(0x0A, 0x84, 0xFF, 0x2E);
+      brush->SetColor(toD2DColor(glowCol));
+      drawShape(innerRect, innerR, true, nullptr, brush.Get(), 3.0f);
+    } else {
+      brush->SetColor(toD2DColor(ui::Color::rgba(0x00, 0x00, 0x00, 0x7A)));
+      drawShape(innerRect, innerR, true, nullptr, brush.Get(), 1.5f);
+    }
+
+    // 2. Deep obsidian fill (#0A0A0D, alpha 0xF2)
+    brush->SetColor(toD2DColor(ui::Color::rgba(0x0A, 0x0A, 0x0D, 0xF2)));
+    drawShape(innerRect, innerR, true, brush.Get(), nullptr, 0.0f);
+
+    // 3. Subtle vertical top sheen
+    if (auto sheen = makeVerticalGradient(
+            innerRect.top,
+            innerRect.top + 0.38f * (innerRect.bottom - innerRect.top),
+            ui::Color::rgba(0xFF, 0xFF, 0xFF, 0x10),
+            ui::Color::rgba(0xFF, 0xFF, 0xFF, 0x00))) {
+      drawShape(innerRect, innerR, true, sheen.Get(), nullptr, 0.0f);
+    }
+
+    // 4. Crisp specular hairline border
+    const D2D1_RECT_F hiRect = D2D1::RectF(
+        innerRect.left + 0.5f, innerRect.top + 0.5f,
+        innerRect.right - 0.5f, innerRect.bottom - 0.5f);
+    const float hiR = std::max(0.0f, innerR - 0.5f);
+    if (speechDetected) {
+      brush->SetColor(toD2DColor(ui::Color::rgba(0x30, 0xD1, 0x58, 0x8C)));
+      drawShape(hiRect, hiR, true, nullptr, brush.Get(), 1.25f);
+    } else if (waveActive) {
+      brush->SetColor(toD2DColor(ui::Color::rgba(0x0A, 0x84, 0xFF, 0x7A)));
+      drawShape(hiRect, hiR, true, nullptr, brush.Get(), 1.25f);
+    } else if (auto rim = makeVerticalGradient(
+                   hiRect.top,
+                   hiRect.bottom,
+                   ui::Color::rgba(0xFF, 0xFF, 0xFF, 0x2E),
+                   ui::Color::rgba(0xFF, 0xFF, 0xFF, 0x12))) {
+      drawShape(hiRect, hiR, true, nullptr, rim.Get(), 1.0f);
+    }
+  }
+
+  void drawVoiceWaveform(
+      const domain::RectF& rect,
+      const std::array<float, 7>& bars,
+      bool speechDetected) {
+    if (!rect.valid()) return;
+    constexpr float kBarW = 2.6f;
+    constexpr float kGap = 2.1f;
+    constexpr float kTotalW = 7.0f * kBarW + 6.0f * kGap;
+    const float startX = rect.x + 0.5f * (rect.width - kTotalW);
+    const float midY = rect.y + 0.5f * rect.height;
+    const float minH = 4.5f;
+    const float maxH = std::min(24.0f, rect.height - 16.0f);
+
+    const ui::Color barColor = speechDetected ? ui::theme::kGreen : ui::theme::kAccent;
+    brush->SetColor(toD2DColor(barColor));
+    for (std::size_t i = 0; i < bars.size(); ++i) {
+      const float amp = std::clamp(bars[i], 0.0f, 1.0f);
+      const float h = minH + amp * (maxH - minH);
+      const float x = startX + static_cast<float>(i) * (kBarW + kGap);
+      const D2D1_RECT_F br = D2D1::RectF(x, midY - 0.5f * h, x + kBarW, midY + 0.5f * h);
+      d2dContext->FillRoundedRectangle(D2D1::RoundedRect(br, kBarW * 0.5f, kBarW * 0.5f), brush.Get());
+    }
+  }
+
   HRESULT drawLayoutToBitmap(
       CachedPanelTarget& target,
       const ui::PanelLayout& layout,
@@ -1058,12 +1181,16 @@ struct D3D11Renderer::Impl {
     d2dContext->Clear(D2D1::ColorF(0, 0, 0, 0));
     d2dContext->SetTransform(D2D1::Matrix3x2F::Scale(sx, sy));
 
-    // Four-layer pseudo-glass panel surface (NO aliased hole punched for desktop content!)
+    // Four-layer pseudo-glass panel surface or obsidian Dynamic Island material
     const D2D1_RECT_F panelRect = D2D1::RectF(
         0.0f, 0.0f, layout.logicalSize.x, layout.logicalSize.y);
-    const float dragGlow =
-        anim ? anim->dragGlowT : (layout.grabbing ? 1.0f : (layout.draggableHover ? 0.65f : 0.0f));
-    drawGlassPanel(panelRect, layout.cornerRadius, true, ui::theme::kGlassBase, dragGlow);
+    if (layout.isDynamicIsland) {
+      drawDynamicIslandSurface(panelRect, layout.cornerRadius, layout.voiceSpeechDetected, layout.voiceWaveActive);
+    } else {
+      const float dragGlow =
+          anim ? anim->dragGlowT : (layout.grabbing ? 1.0f : (layout.draggableHover ? 0.65f : 0.0f));
+      drawGlassPanel(panelRect, layout.cornerRadius, true, ui::theme::kGlassBase, dragGlow);
+    }
 
     // Header text (Watch clock with tnum, Settings title)
     if (!layout.headerText.empty()) {
@@ -1098,6 +1225,59 @@ struct D3D11Renderer::Impl {
     for (const auto& it : layout.items) {
       if (deferToasts && it.style == ui::ItemStyle::Toast) continue;
       drawLayoutItem(it, anim);
+    }
+
+    // Dynamic Island overlays: reactive waveform, progress bar, micro status/preview subline
+    if (layout.isDynamicIsland) {
+      if (layout.voiceWaveActive && layout.voiceWaveRect.valid()) {
+        drawVoiceWaveform(layout.voiceWaveRect, layout.voiceWaveBars, layout.voiceSpeechDetected);
+      }
+
+      if (layout.voiceProgressBarValue >= 0.0f && layout.voiceProgressRect.valid()) {
+        const float pr = 0.5f * layout.voiceProgressRect.height;
+        const D2D1_RECT_F trackRect = D2D1::RectF(
+            layout.voiceProgressRect.x,
+            layout.voiceProgressRect.y,
+            layout.voiceProgressRect.right(),
+            layout.voiceProgressRect.bottom());
+        brush->SetColor(toD2DColor(ui::Color::rgba(0xFF, 0xFF, 0xFF, 0x24)));
+        d2dContext->FillRoundedRectangle(D2D1::RoundedRect(trackRect, pr, pr), brush.Get());
+
+        const float frac = std::clamp(layout.voiceProgressBarValue, 0.0f, 1.0f);
+        if (frac > 0.005f) {
+          const float fillW = std::max(layout.voiceProgressRect.height, layout.voiceProgressRect.width * frac);
+          const D2D1_RECT_F fillRect = D2D1::RectF(
+              trackRect.left, trackRect.top,
+              std::min(trackRect.right, trackRect.left + fillW), trackRect.bottom);
+          brush->SetColor(toD2DColor(ui::theme::kAccent));
+          d2dContext->FillRoundedRectangle(D2D1::RoundedRect(fillRect, pr, pr), brush.Get());
+        }
+
+        if (!layout.voiceSublineUtf8.empty() && layout.voiceSublineRect.valid()) {
+          const D2D1_RECT_F sr = D2D1::RectF(
+              layout.voiceProgressRect.right() + 10.0f,
+              layout.voiceSublineRect.y,
+              layout.voiceSublineRect.right(),
+              layout.voiceSublineRect.bottom());
+          drawTextAligned(
+              utf8ToWide(layout.voiceSublineUtf8), sr,
+              12.5f, false, DWRITE_TEXT_ALIGNMENT_LEADING, ui::theme::kLabelSecondary, true);
+        }
+      } else if (!layout.voiceSublineUtf8.empty() && layout.voiceSublineRect.valid()) {
+        const ui::Color subColor = layout.statusIsError
+                                       ? ui::theme::kOrange
+                                       : (layout.voiceSpeechDetected
+                                              ? ui::theme::kGreen
+                                              : ui::theme::kLabelSecondary);
+        const D2D1_RECT_F sr = D2D1::RectF(
+            layout.voiceSublineRect.x,
+            layout.voiceSublineRect.y,
+            layout.voiceSublineRect.right(),
+            layout.voiceSublineRect.bottom());
+        drawTextAligned(
+            utf8ToWide(layout.voiceSublineUtf8), sr,
+            13.5f, false, DWRITE_TEXT_ALIGNMENT_CENTER, subColor, false);
+      }
     }
 
     // VRC Chatbox draft text (drawn after layout.items so it sits cleanly on top of the GroupCard)
@@ -1411,7 +1591,11 @@ domain::Result<RenderSurface, domain::Error> D3D11Renderer::renderLayout(
     const std::string& preeditUtf8,
     const ui::PanelAnimSnapshot* anim) {
   if (!isHealthy()) return domain::Error::make(domain::ErrorDomain::Graphics, "d3d.not_ready");
-  auto& target = impl_->uiTargets[static_cast<std::size_t>(slot)];
+  const auto slotIdx = static_cast<std::size_t>(slot);
+  if (slotIdx >= impl_->uiTargets.size()) {
+    return domain::Error::make(domain::ErrorDomain::Graphics, "d3d.invalid_slot");
+  }
+  auto& target = impl_->uiTargets[slotIdx];
   if (!impl_->ensureTarget(target, targetWidthPx, targetHeightPx, true)) {
     return domain::Error::make(domain::ErrorDomain::Graphics, "d3d.target_alloc_failed");
   }

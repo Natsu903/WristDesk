@@ -65,6 +65,7 @@ struct Settings {
     std::string vrcOscHost{"127.0.0.1"};
     std::uint16_t vrcOscPort{9000};
     bool vrcOscAutoDiscover{true};
+    std::string voiceMicDeviceId;  // empty string = Windows system default microphone
   } keyboard;
 
   struct Performance {

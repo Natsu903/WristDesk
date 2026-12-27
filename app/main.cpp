@@ -28,6 +28,7 @@
 #include "platform/openvr/openvr_backend.hpp"
 #include "platform/osc/vrc_osc_client.hpp"
 #include "platform/storage/json_store.hpp"
+#include "platform/voice/sherpa_voice_engine.hpp"
 #include "platform/win32/win32_utils.hpp"
 #include "ui/animator.hpp"
 #include "ui/i18n.hpp"
@@ -67,6 +68,21 @@ std::string formatLocalClockHHMM() {
   std::ostringstream oss;
   oss << std::put_time(&tmLocal, "%H:%M");
   return oss.str();
+}
+
+wd::app::VoiceUiState mapVoiceState(wd::platform::VoiceEngineState state) {
+  switch (state) {
+    case wd::platform::VoiceEngineState::LoadingModel: return wd::app::VoiceUiState::LoadingModel;
+    case wd::platform::VoiceEngineState::Listening: return wd::app::VoiceUiState::Listening;
+    case wd::platform::VoiceEngineState::Paused: return wd::app::VoiceUiState::Paused;
+    case wd::platform::VoiceEngineState::Recognizing: return wd::app::VoiceUiState::Recognizing;
+    case wd::platform::VoiceEngineState::ModelMissing: return wd::app::VoiceUiState::ModelMissing;
+    case wd::platform::VoiceEngineState::DownloadingModel: return wd::app::VoiceUiState::DownloadingModel;
+    case wd::platform::VoiceEngineState::ExtractingModel: return wd::app::VoiceUiState::ExtractingModel;
+    case wd::platform::VoiceEngineState::Error: return wd::app::VoiceUiState::Error;
+    case wd::platform::VoiceEngineState::Idle:
+    default: return wd::app::VoiceUiState::Idle;
+  }
 }
 
 struct SharedControlFlags {
@@ -281,19 +297,23 @@ class WristDeskApp {
     presentedKeyboard_ = {};
     presentedSettings_ = {};
     presentedDashboard_ = {};
+    presentedVoiceIsland_ = {};
 
     overlays_.setVisible(wd::app::OverlaySlot::Desktop, false);
     overlays_.setVisible(wd::app::OverlaySlot::Keyboard, false);
     overlays_.setVisible(wd::app::OverlaySlot::Settings, false);
     overlays_.setVisible(wd::app::OverlaySlot::Pointer, false);
     overlays_.setVisible(wd::app::OverlaySlot::Watch, false);
+    overlays_.setVisible(wd::app::OverlaySlot::VoiceIsland, false);
     lastWatchVisibleSent_ = false;
     lastPointerVisibleSent_ = false;
+    lastVoiceOverlayVisibleSent_ = false;
 
     watchDirty_ = true;
     settingsDirtyUi_ = true;
     dashboardDirty_ = true;
     keyboardDirty_ = true;
+    voiceIslandDirty_ = true;
     desktopDirtyChrome_ = true;
     desktopRetryCount_ = 0;
     desktopRetryAfter_ = {};
@@ -307,10 +327,12 @@ class WristDeskApp {
     desktopAnim_.resetImmediate();
     keyboardAnim_.resetImmediate();
     settingsAnim_.resetImmediate();
+    voiceIslandAnim_.resetImmediate();
     watchFade_.hideImmediate();
     desktopFade_.hideImmediate();
     keyboardFade_.hideImmediate();
     settingsFade_.hideImmediate();
+    voiceIslandTrack_.closeImmediate();
     desktopPoseSpring_.cancel();
     keyboardPoseSpring_.cancel();
     settingsPoseSpring_.cancel();
@@ -319,10 +341,80 @@ class WristDeskApp {
     lastDesktopOverlayVisibleSent_ = false;
     lastKeyboardOverlayVisibleSent_ = false;
     lastSettingsOverlayVisibleSent_ = false;
+    lastVoiceOverlayVisibleSent_ = false;
+  }
+
+  void closeVoiceIsland(bool immediate, bool unloadModels) {
+    voiceIslandOpen_ = false;
+    voiceMicPickerOpen_ = false;
+    voiceEngine_.stopSession();
+    if (unloadModels) {
+      voiceEngine_.unloadModelsAsync();
+    }
+    if (immediate) {
+      voiceIslandAnim_.resetImmediate();
+      voiceIslandTrack_.closeImmediate();
+      overlays_.setVisible(wd::app::OverlaySlot::VoiceIsland, false);
+      lastVoiceOverlayVisibleSent_ = false;
+      presentedVoiceIsland_ = {};
+    } else {
+      voiceIslandTrack_.close();
+      if (!voiceIslandTrack_.isVisible()) {
+        overlays_.setVisible(wd::app::OverlaySlot::VoiceIsland, false);
+        lastVoiceOverlayVisibleSent_ = false;
+      }
+    }
+    voiceIslandDirty_ = true;
+    keyboardDirty_ = true;
+  }
+
+  void updateVoiceIslandPoseAndWidth() {
+    const bool isVrc = (keyboard_.outputTarget() == wd::domain::KeyboardOutputTarget::VrcOsc);
+    const float kbLogW = wd::ui::LayoutEngine::kKeyboardLogicalWidth;
+    const float kbLogH = isVrc ? wd::ui::LayoutEngine::kKeyboardVrcLogicalHeight
+                               : wd::ui::LayoutEngine::kKeyboardLogicalHeight;
+    const float kbW = settings_.keyboard.widthMeters;
+    const float kbH = kbW * (kbLogH / kbLogW);
+    const float metersPerLogPx = kbW / kbLogW;
+
+    const auto micRect = wd::ui::LayoutEngine::keyboardMicButtonRect(isVrc);
+    const float micLocalX = ((micRect.x + 0.5f * micRect.width) / kbLogW - 0.5f) * kbW;
+    const float micCenterY = (0.5f - (micRect.y + 0.5f * micRect.height) / kbLogH) * kbH;
+    const float micBottomY = (0.5f - (micRect.y + micRect.height) / kbLogH) * kbH;
+
+    const float islandLogW = presentedVoiceIsland_.valid
+                                 ? presentedVoiceIsland_.layout.logicalSize.x
+                                 : wd::ui::LayoutEngine::kVoiceIslandLogicalWidth;
+    const float islandLogH = presentedVoiceIsland_.valid
+                                 ? presentedVoiceIsland_.layout.logicalSize.y
+                                 : wd::ui::LayoutEngine::kVoiceIslandCompactHeight;
+    const float targetW = islandLogW * metersPerLogPx;
+    const float targetH = islandLogH * metersPerLogPx;
+    const float minX = -0.5f * kbW + 0.5f * targetW;
+    const float maxX = 0.5f * kbW - 0.5f * targetW;
+    const float targetLocalX = (minX <= maxX) ? std::clamp(micLocalX, minX, maxX) : 0.0f;
+    const float gapM = 10.0f * metersPerLogPx;
+    const float targetLocalY = micBottomY - gapM - 0.5f * targetH;
+
+    const float t = voiceIslandTrack_.progress();
+    const float micBtnW = micRect.width * metersPerLogPx;
+    const float curW = std::max(0.02f, micBtnW + (targetW - micBtnW) * std::clamp(t, 0.0f, 1.06f));
+    const float lx = micLocalX + (targetLocalX - micLocalX) * t;
+    const float ly = micCenterY + (targetLocalY - micCenterY) * t;
+    const float lz = 0.004f + 0.012f * std::clamp(t, 0.0f, 1.0f);
+
+    worldFromVoiceIsland_ = wd::domain::compose(
+        worldFromKeyboard_, wd::domain::Pose{{lx, ly, lz}, wd::domain::Quat::identity()});
+    lastVoiceWidthMeters_ = curW;
+
+    overlays_.setTransformAbsolute(wd::app::OverlaySlot::VoiceIsland, worldFromVoiceIsland_);
+    overlays_.setWidthMeters(wd::app::OverlaySlot::VoiceIsland, curW);
+    overlays_.setAlpha(wd::app::OverlaySlot::VoiceIsland, voiceIslandTrack_.alpha());
   }
 
   void shutdownSession() {
     cancelInteraction("shutdown");
+    closeVoiceIsland(true, true);
     sceneBlockGate_.reset();
     lastBlockDecision_ = {};
     resetAllMotionImmediate();
@@ -352,8 +444,10 @@ class WristDeskApp {
     presentedKeyboard_ = {};
     presentedSettings_ = {};
     presentedDashboard_ = {};
+    presentedVoiceIsland_ = {};
     lastWatchVisibleSent_ = false;
     lastPointerVisibleSent_ = false;
+    lastVoiceOverlayVisibleSent_ = false;
     pointerIdleTex_ = nullptr;
     pointerPressedTex_ = nullptr;
     usedTemporaryManifest_ = false;
@@ -588,6 +682,10 @@ class WristDeskApp {
     pendingCopyVerify_ = false;
     keyboard_.endBackspaceHold();
     wheelAccumulator_ = 0.0f;
+    if (keyboard_.phase() == wd::domain::KeyboardPhase::Hidden &&
+        (voiceIslandOpen_ || lastVoiceOverlayVisibleSent_)) {
+      closeVoiceIsland(true, false);
+    }
   }
 
   void restoreGrabSnapshot() {
@@ -645,6 +743,7 @@ class WristDeskApp {
   void enterPause(const char* reason) {
     suspended_ = true;
     cancelInteraction(reason);
+    closeVoiceIsland(true, true);
     sceneBlockGate_.reset();
     lastBlockDecision_ = {};
     resetAllMotionImmediate();
@@ -668,14 +767,17 @@ class WristDeskApp {
     presentedDesktop_ = {};
     presentedKeyboard_ = {};
     presentedSettings_ = {};
+    presentedVoiceIsland_ = {};
     overlays_.clearTexture(wd::app::OverlaySlot::Desktop);
     overlays_.setVisible(wd::app::OverlaySlot::Desktop, false);
     overlays_.setVisible(wd::app::OverlaySlot::Keyboard, false);
     overlays_.setVisible(wd::app::OverlaySlot::Settings, false);
     overlays_.setVisible(wd::app::OverlaySlot::Watch, false);
     overlays_.setVisible(wd::app::OverlaySlot::Pointer, false);
+    overlays_.setVisible(wd::app::OverlaySlot::VoiceIsland, false);
     lastWatchVisibleSent_ = false;
     lastPointerVisibleSent_ = false;
+    lastVoiceOverlayVisibleSent_ = false;
     dashboardDirty_ = true;
     logger_.log(wd::app::LogLevel::Info, "session", std::string("paused: ") + reason);
   }
@@ -794,6 +896,7 @@ class WristDeskApp {
       lastDesktopOverlayVisibleSent_ = false;
     }
     if (keyboard_.phase() != wd::domain::KeyboardPhase::Hidden) {
+      closeVoiceIsland(false, true);
       keyboard_.hide();
       ime_.clearComposition();
       presentedKeyboard_ = {};
@@ -980,6 +1083,7 @@ class WristDeskApp {
           lastKeyboardOverlayVisibleSent_ = true;
           keyboardDirty_ = true;
         } else {
+          closeVoiceIsland(false, true);
           vrcOsc_.setTypingIndicator(false, clock_.now());
           keyboard_.hide();
           ime_.clearComposition();
@@ -997,6 +1101,7 @@ class WristDeskApp {
         break;
 
       case wd::domain::ActionId::KbClose:
+        closeVoiceIsland(false, true);
         vrcOsc_.setTypingIndicator(false, clock_.now());
         keyboard_.hide();
         ime_.clearComposition();
@@ -1385,7 +1490,72 @@ class WristDeskApp {
       case wd::domain::ActionId::KbCommitRawPreedit: {
         wd::domain::KeyIntent ki{wd::domain::KeyIntentKind::CommitRawPreedit};
         dispatchKeyboardOutput(keyboard_.handleKey(ki));
-        ime_.clearComposition();
+        break;
+      }
+
+      case wd::domain::ActionId::KbCtrlToggle:
+        dispatchKeyboardOutput(keyboard_.handleKey({wd::domain::KeyIntentKind::CtrlToggle}));
+        keyboardDirty_ = true;
+        break;
+
+      case wd::domain::ActionId::KbVoiceToggle:
+        if (!voiceIslandOpen_) {
+          voiceIslandOpen_ = true;
+          voiceMicPickerOpen_ = false;
+          voiceIslandTrack_.open();
+          voiceEngine_.startSession(settings_.keyboard.voiceMicDeviceId);
+          lastVoiceAnimDraw_ = {};
+          voiceIslandDirty_ = true;
+          keyboardDirty_ = true;
+        } else {
+          closeVoiceIsland(false, false);
+        }
+        break;
+
+      case wd::domain::ActionId::VoiceToggleListen:
+        voiceEngine_.togglePaused();
+        voiceIslandDirty_ = true;
+        break;
+
+      case wd::domain::ActionId::VoiceToggleMicList:
+        voiceMicPickerOpen_ = !voiceMicPickerOpen_;
+        if (voiceMicPickerOpen_) {
+          voiceEngine_.refreshDevices();
+        }
+        voiceIslandDirty_ = true;
+        break;
+
+      case wd::domain::ActionId::VoiceDownloadModel:
+        voiceEngine_.startModelDownload();
+        voiceIslandDirty_ = true;
+        break;
+
+      case wd::domain::ActionId::VoiceClose:
+        closeVoiceIsland(false, false);
+        break;
+
+      case wd::domain::ActionId::VoiceBackspace:
+        dispatchKeyboardOutput(keyboard_.handleKey({wd::domain::KeyIntentKind::Backspace}));
+        break;
+
+      case wd::domain::ActionId::VoiceSelectMic0:
+      case wd::domain::ActionId::VoiceSelectMic1:
+      case wd::domain::ActionId::VoiceSelectMic2:
+      case wd::domain::ActionId::VoiceSelectMic3:
+      case wd::domain::ActionId::VoiceSelectMic4:
+      case wd::domain::ActionId::VoiceSelectMic5: {
+        const std::size_t idx =
+            static_cast<std::size_t>(action) -
+            static_cast<std::size_t>(wd::domain::ActionId::VoiceSelectMic0);
+        const auto snap = voiceEngine_.snapshot();
+        if (idx < snap.devices.size()) {
+          const std::string chosenId = snap.devices[idx].idUtf8;
+          settings_.keyboard.voiceMicDeviceId = chosenId;
+          markSettingsDirty();
+          voiceEngine_.selectMicrophone(chosenId);
+          voiceMicPickerOpen_ = false;
+          voiceIslandDirty_ = true;
+        }
         break;
       }
 
@@ -1636,6 +1806,10 @@ class WristDeskApp {
       }
     };
 
+    if (out.clearImeComposition) {
+      ime_.clearComposition();
+    }
+
     if (out.forwardToIme && ime_.isAvailable()) {
       const auto t0 = clock_.now();
       auto imeRes = ime_.processIntent(out.imeIntent);
@@ -1667,6 +1841,7 @@ class WristDeskApp {
       case wd::domain::PanelKind::Watch: watchDirty_ = true; break;
       case wd::domain::PanelKind::Desktop: desktopDirtyChrome_ = true; break;
       case wd::domain::PanelKind::Keyboard: keyboardDirty_ = true; break;
+      case wd::domain::PanelKind::VoiceIsland: voiceIslandDirty_ = true; break;
       case wd::domain::PanelKind::Settings: settingsDirtyUi_ = true; dashboardDirty_ = true; break;
       default: break;
     }
@@ -1700,6 +1875,17 @@ class WristDeskApp {
       vrcOsc_.tick(loopStart);
     }
 
+    if (voiceEngine_.isSessionOpen() || voiceIslandTrack_.isVisible()) {
+      auto texts = voiceEngine_.pollCommittedTexts();
+      for (const auto& txt : texts) {
+        if (!txt.empty()) {
+          dispatchKeyboardOutput(keyboard_.injectVoiceText(txt));
+          keyboardDirty_ = true;
+          voiceIslandDirty_ = true;
+        }
+      }
+    }
+
     // 1. Poll OpenVR events even when locked/paused so QuitRequested is honored promptly (fixes H11!).
     for (const auto& ev : vr_.pollEvents(64)) {
       switch (ev.kind) {
@@ -1712,6 +1898,7 @@ class WristDeskApp {
           dashboardActive_ = true;
           dashboardDirty_ = true;
           cancelInteraction("dashboard_activated");
+          closeVoiceIsland(true, false);
           sceneBlockGate_.reset();
           lastBlockDecision_ = {};
           resetAllMotionImmediate();
@@ -1720,8 +1907,10 @@ class WristDeskApp {
           overlays_.setVisible(wd::app::OverlaySlot::Keyboard, false);
           overlays_.setVisible(wd::app::OverlaySlot::Settings, false);
           overlays_.setVisible(wd::app::OverlaySlot::Pointer, false);
+          overlays_.setVisible(wd::app::OverlaySlot::VoiceIsland, false);
           lastWatchVisibleSent_ = false;
           lastPointerVisibleSent_ = false;
+          lastVoiceOverlayVisibleSent_ = false;
           vrcOsc_.setTypingIndicator(false, clock_.now());
           ime_.clearComposition();
           keyboard_.clearFocus();
@@ -1923,15 +2112,18 @@ class WristDeskApp {
     const bool keepWatch = isFloatingOrCalib || (grab_.active() && grabPanel_ == wd::domain::PanelKind::Watch);
     if (!lastPoses_.hmdValid &&
         (lastWatchVisibleSent_ || lastDesktopOverlayVisibleSent_ ||
-         lastKeyboardOverlayVisibleSent_ || lastSettingsOverlayVisibleSent_)) {
+         lastKeyboardOverlayVisibleSent_ || lastSettingsOverlayVisibleSent_ ||
+         lastVoiceOverlayVisibleSent_)) {
       resetAllMotionImmediate();
       overlays_.setVisible(wd::app::OverlaySlot::Watch, false);
       overlays_.setVisible(wd::app::OverlaySlot::Desktop, false);
       overlays_.setVisible(wd::app::OverlaySlot::Keyboard, false);
       overlays_.setVisible(wd::app::OverlaySlot::Settings, false);
       overlays_.setVisible(wd::app::OverlaySlot::Pointer, false);
+      overlays_.setVisible(wd::app::OverlaySlot::VoiceIsland, false);
       lastWatchVisibleSent_ = false;
       lastPointerVisibleSent_ = false;
+      lastVoiceOverlayVisibleSent_ = false;
     }
 
     const bool watchFacingVisible =
@@ -1969,6 +2161,7 @@ class WristDeskApp {
                              (watchFacingVisible ||
                               desktopPlacement_ != wd::domain::DesktopPlacement::Hidden ||
                               keyboard_.phase() != wd::domain::KeyboardPhase::Hidden ||
+                              voiceIslandTrack_.isVisible() ||
                               settingsVisible_);
     const auto af = actions_.update(
         panelActive || lastBlockDecision_.keepPanelSetActive(),
@@ -1997,7 +2190,14 @@ class WristDeskApp {
 
     // 7. Hit-test ONLY against PRESENTED layouts (fixes B01, Z03, D03!).
     std::vector<wd::ui::PanelHitCandidate> hitList;
-    hitList.reserve(4);
+    hitList.reserve(5);
+    if (voiceIslandOpen_ && voiceIslandTrack_.isVisible() && presentedVoiceIsland_.valid &&
+        keyboard_.phase() != wd::domain::KeyboardPhase::Hidden) {
+      const float vh = lastVoiceWidthMeters_ *
+                       (presentedVoiceIsland_.layout.logicalSize.y /
+                        std::max(1.0f, presentedVoiceIsland_.layout.logicalSize.x));
+      hitList.push_back({&presentedVoiceIsland_.layout, worldFromVoiceIsland_, lastVoiceWidthMeters_, vh, 45u});
+    }
     if (keyboard_.phase() != wd::domain::KeyboardPhase::Hidden && presentedKeyboard_.valid) {
       const float kh = settings_.keyboard.widthMeters *
                        (presentedKeyboard_.layout.logicalSize.y /
@@ -2105,16 +2305,27 @@ class WristDeskApp {
 
     // D01: Backspace hold-repeat MUST be gated on activePress hitting the exact Backspace key!
     if (keyboard_.backspaceHeld()) {
-      const bool stillOnBackspace =
-          lastPoses_.hmdValid && !dashboardActive_ && !suspended_ &&
-          stepRes.phase == wd::domain::PointerPhase::PressUi &&
+      const bool isKbBsHeld =
           pressedPanel_ == wd::domain::PanelKind::Keyboard &&
           pressedAction_ == wd::domain::ActionId::KbKey &&
           stepRes.activeHit.has_value() && stepRes.activeHit->valid() &&
           stepRes.activeHit->panel == wd::domain::PanelKind::Keyboard &&
           stepRes.activeHit->actionId == wd::domain::ActionId::KbKey &&
-          stepRes.activeHit->controlParam == pressedParam_ &&
+          stepRes.activeHit->controlParam == pressedParam_;
+      const bool isVoiceBsHeld =
+          pressedPanel_ == wd::domain::PanelKind::VoiceIsland &&
+          pressedAction_ == wd::domain::ActionId::VoiceBackspace &&
+          stepRes.activeHit.has_value() && stepRes.activeHit->valid() &&
+          stepRes.activeHit->panel == wd::domain::PanelKind::VoiceIsland &&
+          stepRes.activeHit->actionId == wd::domain::ActionId::VoiceBackspace;
+      const bool hasBsTarget =
+          (keyboard_.outputTarget() == wd::domain::KeyboardOutputTarget::VrcOsc) ||
           keyboard_.focusTicket().has_value();
+      const bool stillOnBackspace =
+          lastPoses_.hmdValid && !dashboardActive_ && !suspended_ &&
+          stepRes.phase == wd::domain::PointerPhase::PressUi &&
+          (isKbBsHeld || isVoiceBsHeld) &&
+          hasBsTarget;
       if (!stillOnBackspace) {
         keyboard_.endBackspaceHold();
       } else if (keyboard_.tickBackspaceHold(loopStart)) {
@@ -2180,6 +2391,11 @@ class WristDeskApp {
         pw = settings_.keyboard.widthMeters;
         ph = pw * (presentedKeyboard_.layout.logicalSize.y /
                    std::max(1.0f, presentedKeyboard_.layout.logicalSize.x));
+      } else if (ptrHit->panel == wd::domain::PanelKind::VoiceIsland) {
+        targetPanelPose = worldFromVoiceIsland_;
+        pw = lastVoiceWidthMeters_;
+        ph = pw * (presentedVoiceIsland_.layout.logicalSize.y /
+                   std::max(1.0f, presentedVoiceIsland_.layout.logicalSize.x));
       } else if (ptrHit->panel == wd::domain::PanelKind::Settings) {
         targetPanelPose = worldFromSettings_;
         pw = 0.72f;
@@ -2257,21 +2473,32 @@ class WristDeskApp {
                 keyboard_.beginBackspaceHold(loopStart);
               }
             }
+          } else if (cmd.panel == wd::domain::PanelKind::VoiceIsland &&
+                     cmd.actionId == wd::domain::ActionId::VoiceBackspace) {
+            keyboard_.beginBackspaceHold(loopStart);
           }
           markPanelDirty(cmd.panel);
           break;
 
         case wd::domain::InputCommandKind::UiRelease: {
-          const bool wasBackspaceRepeated =
+          const bool isKbBs =
               (cmd.panel == wd::domain::PanelKind::Keyboard &&
-               cmd.actionId == wd::domain::ActionId::KbKey &&
-               keyboard_.backspaceRepeated());
+               cmd.actionId == wd::domain::ActionId::KbKey);
+          const bool isVoiceBs =
+              (cmd.panel == wd::domain::PanelKind::VoiceIsland &&
+               cmd.actionId == wd::domain::ActionId::VoiceBackspace);
+          const bool wasBackspaceRepeated =
+              (isKbBs || isVoiceBs) && keyboard_.backspaceRepeated();
           pressedPanel_ = wd::domain::PanelKind::None;
           pressedAction_ = wd::domain::ActionId::None;
           pressedParam_ = 0;
           keyboard_.endBackspaceHold();
-          // Suppress duplicate short-press delete after hold repeat already fired (fixes D01!).
-          if (cmd.insideControl && !wasBackspaceRepeated) {
+          if (isVoiceBs) {
+            if (cmd.insideControl && !wasBackspaceRepeated) {
+              dispatchKeyboardOutput(keyboard_.handleKey({wd::domain::KeyIntentKind::Backspace}));
+            }
+          } else if (cmd.insideControl && !wasBackspaceRepeated) {
+            // Suppress duplicate short-press delete after hold repeat already fired (fixes D01!).
             executeUiAction(cmd.actionId, cmd.controlParam, false);
           }
           markPanelDirty(cmd.panel);
@@ -2837,6 +3064,9 @@ class WristDeskApp {
     if (keyboard_.phase() != wd::domain::KeyboardPhase::Hidden || keyboardAnim_.hasActive()) {
       stepPanelAnim(wd::domain::PanelKind::Keyboard, keyboardAnim_, keyboardDirty_);
     }
+    if (voiceIslandTrack_.isVisible() || voiceIslandAnim_.hasActive()) {
+      stepPanelAnim(wd::domain::PanelKind::VoiceIsland, voiceIslandAnim_, voiceIslandDirty_);
+    }
     if (settingsVisible_ || settingsAnim_.hasActive()) {
       stepPanelAnim(wd::domain::PanelKind::Settings, settingsAnim_, settingsDirtyUi_);
     }
@@ -2884,6 +3114,19 @@ class WristDeskApp {
         worldFromSettings_ = p;
         overlays_.setTransformAbsolute(wd::app::OverlaySlot::Settings, worldFromSettings_);
       }
+    }
+
+    voiceIslandTrack_.advance(animDtSec);
+    if (voiceIslandTrack_.isVisible() && lastPoses_.hmdValid && !dashboardActive_ && !suspended_) {
+      updateVoiceIslandPoseAndWidth();
+      if (!lastVoiceOverlayVisibleSent_ && presentedVoiceIsland_.valid) {
+        if (overlays_.setVisible(wd::app::OverlaySlot::VoiceIsland, true)) {
+          lastVoiceOverlayVisibleSent_ = true;
+        }
+      }
+    } else if (lastVoiceOverlayVisibleSent_) {
+      overlays_.setVisible(wd::app::OverlaySlot::VoiceIsland, false);
+      lastVoiceOverlayVisibleSent_ = false;
     }
 
     // 10. Render dirty UI layers -> promote pending -> presented ONLY after submit succeeds (fixes B01 & Z01!).
@@ -2938,6 +3181,8 @@ class WristDeskApp {
       kvm.shiftMode = keyboard_.shiftMode();
       kvm.chineseMode = keyboard_.chineseMode();
       kvm.imeAvailable = keyboard_.imeAvailable();
+      kvm.ctrlArmed = keyboard_.ctrlArmed();
+      kvm.voiceActive = voiceIslandOpen_;
       kvm.targetAppName = keyboard_.focusTicket() ? keyboard_.focusTicket()->appShortName : "";
       kvm.preeditUtf8 = keyboard_.snapshot().preeditUtf8;
       kvm.candidates = keyboard_.snapshot().candidates;
@@ -2986,6 +3231,94 @@ class WristDeskApp {
           keyboardDirty_ = false;
         } else {
           lastErrorId_ = "overlay.set_texture_failed";
+        }
+      }
+    }
+
+    if (voiceIslandTrack_.isVisible()) {
+      const auto vStatus = voiceEngine_.snapshot();
+      const std::uint32_t dlPct = static_cast<std::uint32_t>(
+          std::lround(std::clamp(vStatus.downloadProgress, 0.0f, 1.0f) * 100.0f));
+      const std::string sublineCache =
+          vStatus.lastPreviewUtf8 + "|" + vStatus.errorId + "|" + vStatus.activeMicName +
+          (vStatus.speechDetected ? "|1" : "|0");
+      const bool metaChanged =
+          (vStatus.state != lastVoiceStateCache_) ||
+          (dlPct != lastVoiceDownloadPctCache_) ||
+          (sublineCache != lastVoiceSublineCache_);
+      const bool waveAnimating =
+          (vStatus.state == wd::platform::VoiceEngineState::Listening ||
+           vStatus.state == wd::platform::VoiceEngineState::Recognizing);
+      const bool waveDue =
+          waveAnimating &&
+          (lastVoiceAnimDraw_.count() == 0 ||
+           wd::domain::toMilliseconds(loopStart - lastVoiceAnimDraw_) >= 33.0);
+
+      if (voiceIslandDirty_ || !presentedVoiceIsland_.valid || metaChanged || waveDue) {
+        wd::app::VoiceIslandViewModel vvm{};
+        vvm.locale = settings_.locale;
+        vvm.visible = voiceIslandOpen_;
+        vvm.state = mapVoiceState(vStatus.state);
+        vvm.morphT = voiceIslandTrack_.progress();
+        vvm.downloadProgress = vStatus.downloadProgress;
+        vvm.waveBars = vStatus.waveBars;
+        vvm.speechDetected = vStatus.speechDetected;
+        vvm.micPickerOpen = voiceMicPickerOpen_;
+        vvm.activeMicLabel = vStatus.activeMicName;
+        vvm.statusHintCode = vStatus.errorId;
+        vvm.livePreviewUtf8 = vStatus.lastPreviewUtf8;
+        const std::size_t devCount = std::min<std::size_t>(6u, vStatus.devices.size());
+        vvm.devices.reserve(devCount);
+        for (std::size_t i = 0; i < devCount; ++i) {
+          const auto& dev = vStatus.devices[i];
+          wd::app::VoiceMicChoice choice{};
+          choice.idUtf8 = dev.idUtf8;
+          choice.labelUtf8 = dev.nameUtf8;
+          choice.isDefault = dev.isDefault;
+          choice.selected = (dev.idUtf8 == vStatus.activeMicId);
+          vvm.devices.push_back(std::move(choice));
+        }
+        vvm.hoveredAction = (hoveredPanel_ == wd::domain::PanelKind::VoiceIsland)
+                                ? hoveredAction_
+                                : wd::domain::ActionId::None;
+        vvm.pressedAction = (pressedPanel_ == wd::domain::PanelKind::VoiceIsland)
+                                ? pressedAction_
+                                : wd::domain::ActionId::None;
+
+        auto layout = layoutEngine_.buildVoiceIslandLayout(vvm, presentedVoiceIsland_.layout.revision);
+        const bool sizeChanged =
+            !presentedVoiceIsland_.valid ||
+            std::fabs(layout.logicalSize.y - presentedVoiceIsland_.layout.logicalSize.y) > 0.5f;
+        assignPanelRevision(presentedVoiceIsland_, layout);
+        const auto vSnap = voiceIslandAnim_.snapshot();
+        const std::uint32_t renderW = 870u;
+        const std::uint32_t renderH = static_cast<std::uint32_t>(
+            std::lround(static_cast<float>(renderW) *
+                        (layout.logicalSize.y / std::max(1.0f, layout.logicalSize.x))));
+        if (auto surf = renderer_.renderLayout(
+                wd::app::OverlaySlot::VoiceIsland, layout, renderW, renderH, {}, &vSnap)) {
+          if (overlays_.submitD3D11Texture(wd::app::OverlaySlot::VoiceIsland, surf.value().texture)) {
+            presentedVoiceIsland_.interactionSig = wd::ui::computeInteractionSignature(layout);
+            presentedVoiceIsland_.layout = std::move(layout);
+            presentedVoiceIsland_.valid = true;
+            voiceIslandDirty_ = false;
+            lastVoiceAnimDraw_ = loopStart;
+            lastVoiceStateCache_ = vStatus.state;
+            lastVoiceDownloadPctCache_ = dlPct;
+            lastVoiceSublineCache_ = sublineCache;
+            if (lastPoses_.hmdValid && !dashboardActive_ && !suspended_) {
+              if (sizeChanged) {
+                updateVoiceIslandPoseAndWidth();
+              }
+              if (!lastVoiceOverlayVisibleSent_) {
+                if (overlays_.setVisible(wd::app::OverlaySlot::VoiceIsland, true)) {
+                  lastVoiceOverlayVisibleSent_ = true;
+                }
+              }
+            }
+          } else {
+            lastErrorId_ = "overlay.set_texture_failed";
+          }
         }
       }
     }
@@ -3204,6 +3537,7 @@ class WristDeskApp {
     const bool busy = (desktopPlacement_ != wd::domain::DesktopPlacement::Hidden) ||
                       watchFacingVisible ||
                       keyboard_.phase() != wd::domain::KeyboardPhase::Hidden ||
+                      voiceIslandTrack_.isVisible() ||
                       settingsVisible_;
     const std::uint32_t busyWaitMs = std::clamp<std::uint32_t>(effectiveCaptureIntervalMs(), 4u, 14u);
     if (!vr_.waitFrameSync(busy ? busyWaitMs : 33u)) {
@@ -3234,6 +3568,7 @@ class WristDeskApp {
   wd::platform::Win32TextCommitter textCommitter_{};
   wd::platform::RimeEngine ime_{};
   wd::platform::VrcOscClient vrcOsc_{&logger_};
+  wd::platform::SherpaVoiceEngine voiceEngine_{WRISTDESK_DATA_SUBFOLDER};
 
   wd::app::Settings settings_{};
   wd::app::AdaptiveQualityController quality_{};
@@ -3290,6 +3625,7 @@ class WristDeskApp {
   PresentedPanel presentedKeyboard_{};
   PresentedPanel presentedSettings_{};
   PresentedPanel presentedDashboard_{};
+  PresentedPanel presentedVoiceIsland_{};
   wd::ui::PanelLayout settingsLayout_{};
 
   wd::domain::LayoutRevision layoutRev_{1};
@@ -3361,6 +3697,18 @@ class WristDeskApp {
   wd::ui::PoseSpringTrack desktopPoseSpring_{};
   wd::ui::PoseSpringTrack keyboardPoseSpring_{};
   wd::ui::PoseSpringTrack settingsPoseSpring_{};
+  bool voiceIslandOpen_{false};
+  bool voiceMicPickerOpen_{false};
+  bool voiceIslandDirty_{true};
+  bool lastVoiceOverlayVisibleSent_{false};
+  wd::ui::PanelAnimator voiceIslandAnim_{};
+  wd::ui::DynamicIslandTrack voiceIslandTrack_{};
+  wd::domain::Pose worldFromVoiceIsland_{wd::domain::Pose::identity()};
+  float lastVoiceWidthMeters_{0.41f};
+  wd::domain::TimePoint lastVoiceAnimDraw_{};
+  std::string lastVoiceSublineCache_;
+  wd::platform::VoiceEngineState lastVoiceStateCache_{wd::platform::VoiceEngineState::Idle};
+  std::uint32_t lastVoiceDownloadPctCache_{999};
   wd::domain::PanelKind hoveredGrabberPanel_{wd::domain::PanelKind::None};
   wd::domain::PanelKind hoveredDraggablePanel_{wd::domain::PanelKind::None};
   bool pointerShowingPressed_{false};

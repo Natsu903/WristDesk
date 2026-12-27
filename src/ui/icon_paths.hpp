@@ -221,6 +221,48 @@ inline constexpr PathCmd kIconMessageSquare[] = {
     {PathOp::Close, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f},
 };
 
+inline constexpr PathCmd kIconMic[] = {
+    {PathOp::MoveTo, 12.0f, 19.0f, 0.0f, 0.0f, 0.0f, 0.0f},
+    {PathOp::LineTo, 12.0f, 22.0f, 0.0f, 0.0f, 0.0f, 0.0f},
+    {PathOp::MoveTo, 19.0f, 10.0f, 0.0f, 0.0f, 0.0f, 0.0f},
+    {PathOp::LineTo, 19.0f, 12.0f, 0.0f, 0.0f, 0.0f, 0.0f},
+    {PathOp::CubicTo, 19.0f, 15.865993f, 15.865993f, 19.0f, 12.0f, 19.0f},
+    {PathOp::CubicTo, 8.134007f, 19.0f, 5.0f, 15.865993f, 5.0f, 12.0f},
+    {PathOp::LineTo, 5.0f, 10.0f, 0.0f, 0.0f, 0.0f, 0.0f},
+    {PathOp::MoveTo, 12.0f, 2.0f, 0.0f, 0.0f, 0.0f, 0.0f},
+    {PathOp::LineTo, 12.0f, 2.0f, 0.0f, 0.0f, 0.0f, 0.0f},
+    {PathOp::CubicTo, 13.656854f, 2.0f, 15.0f, 3.343146f, 15.0f, 5.0f},
+    {PathOp::LineTo, 15.0f, 12.0f, 0.0f, 0.0f, 0.0f, 0.0f},
+    {PathOp::CubicTo, 15.0f, 13.656854f, 13.656854f, 15.0f, 12.0f, 15.0f},
+    {PathOp::LineTo, 12.0f, 15.0f, 0.0f, 0.0f, 0.0f, 0.0f},
+    {PathOp::CubicTo, 10.343146f, 15.0f, 9.0f, 13.656854f, 9.0f, 12.0f},
+    {PathOp::LineTo, 9.0f, 5.0f, 0.0f, 0.0f, 0.0f, 0.0f},
+    {PathOp::CubicTo, 9.0f, 3.343146f, 10.343146f, 2.0f, 12.0f, 2.0f},
+    {PathOp::Close, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f},
+};
+
+inline constexpr PathCmd kIconMicOff[] = {
+    {PathOp::MoveTo, 12.0f, 19.0f, 0.0f, 0.0f, 0.0f, 0.0f},
+    {PathOp::LineTo, 12.0f, 22.0f, 0.0f, 0.0f, 0.0f, 0.0f},
+    {PathOp::MoveTo, 15.0f, 9.34f, 0.0f, 0.0f, 0.0f, 0.0f},
+    {PathOp::LineTo, 15.0f, 5.0f, 0.0f, 0.0f, 0.0f, 0.0f},
+    {PathOp::CubicTo, 14.991645f, 3.613413f, 14.034113f, 2.413215f, 12.684019f, 2.097084f},
+    {PathOp::CubicTo, 11.333925f, 1.780953f, 9.943086f, 2.431268f, 9.32f, 3.67f},
+    {PathOp::MoveTo, 16.95f, 16.95f, 0.0f, 0.0f, 0.0f, 0.0f},
+    {PathOp::CubicTo, 14.948005f, 18.952199f, 11.937002f, 19.551188f, 9.321148f, 18.467634f},
+    {PathOp::CubicTo, 6.705293f, 17.384079f, 4.999796f, 14.831393f, 5.0f, 12.0f},
+    {PathOp::LineTo, 5.0f, 10.0f, 0.0f, 0.0f, 0.0f, 0.0f},
+    {PathOp::MoveTo, 18.89f, 13.23f, 0.0f, 0.0f, 0.0f, 0.0f},
+    {PathOp::CubicTo, 18.962831f, 12.824041f, 18.999641f, 12.41244f, 19.0f, 12.0f},
+    {PathOp::LineTo, 19.0f, 10.0f, 0.0f, 0.0f, 0.0f, 0.0f},
+    {PathOp::MoveTo, 2.0f, 2.0f, 0.0f, 0.0f, 0.0f, 0.0f},
+    {PathOp::LineTo, 22.0f, 22.0f, 0.0f, 0.0f, 0.0f, 0.0f},
+    {PathOp::MoveTo, 9.0f, 9.0f, 0.0f, 0.0f, 0.0f, 0.0f},
+    {PathOp::LineTo, 9.0f, 12.0f, 0.0f, 0.0f, 0.0f, 0.0f},
+    {PathOp::CubicTo, 9.001067f, 13.212567f, 9.73198f, 14.305263f, 10.852306f, 14.769148f},
+    {PathOp::CubicTo, 11.972632f, 15.233033f, 13.262053f, 14.976881f, 14.12f, 14.12f},
+};
+
 inline constexpr PathCmd kIconMonitor[] = {
     {PathOp::MoveTo, 4.0f, 3.0f, 0.0f, 0.0f, 0.0f, 0.0f},
     {PathOp::LineTo, 20.0f, 3.0f, 0.0f, 0.0f, 0.0f, 0.0f},
@@ -450,6 +492,8 @@ inline constexpr IconDef kIcons[] = {
     {"locate-fixed", kIconLocateFixed, std::size(kIconLocateFixed)},
     {"maximize-2", kIconMaximize2, std::size(kIconMaximize2)},
     {"message-square", kIconMessageSquare, std::size(kIconMessageSquare)},
+    {"mic", kIconMic, std::size(kIconMic)},
+    {"mic-off", kIconMicOff, std::size(kIconMicOff)},
     {"monitor", kIconMonitor, std::size(kIconMonitor)},
     {"mouse-pointer-2", kIconMousePointer2, std::size(kIconMousePointer2)},
     {"pause", kIconPause, std::size(kIconPause)},

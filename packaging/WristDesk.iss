@@ -1,11 +1,14 @@
 ﻿; Inno Setup 6 script for WristDesk
-; Build example:
-;   ISCC.exe /DVcRedistPath="C:\path\to\vc_redist.x64.exe" packaging\WristDesk.iss
+; Build examples:
+;   Lite (online voice model download on first click):
+;     ISCC.exe /DVcRedistPath="C:\path\to\vc_redist.x64.exe" packaging\WristDesk.iss
+;   Full (offline pre-bundled SenseVoice INT8 model):
+;     ISCC.exe /DVcRedistPath="C:\path\to\vc_redist.x64.exe" /DIncludeVoiceModel=1 packaging\WristDesk.iss
 
 #define MyAppName "WristDesk"
 #define MyAppNameEn "WristDesk"
-#define MyAppVersion "1.3.0"
-#define MyAppVersionFull "1.3.0.0"
+#define MyAppVersion "1.4.0"
+#define MyAppVersionFull "1.4.0.0"
 #define MyAppId "{8E3C6F2A-7B41-4D95-9C1E-2F6A8B3D0E71}"
 #define MyAppPublisher "WristDesk"
 #define MyAppExeName "WristDesk.exe"
@@ -26,11 +29,19 @@ UsePreviousLanguage=yes
 AppMutex=Local\WristDesk_SingleInstance_Mutex
 LicenseFile=..\LICENSE
 OutputDir=..\out\release
+#ifdef IncludeVoiceModel
+OutputBaseFilename=WristDesk-{#MyAppVersion}-Full-Setup
+#else
 OutputBaseFilename=WristDesk-{#MyAppVersion}-Setup
+#endif
 SetupIconFile=..\assets\icons\wristdesk.ico
 UninstallDisplayIcon={app}\{#MyAppExeName}
 UninstallDisplayName={#MyAppName}
+#ifdef IncludeVoiceModel
+Compression=lzma2/normal
+#else
 Compression=lzma2/ultra64
+#endif
 SolidCompression=yes
 WizardStyle=modern
 ShowLanguageDialog=yes
@@ -86,8 +97,15 @@ Source: "{#MyStageDir}\WristDeskDiag.exe"; DestDir: "{app}"; Flags: ignoreversio
 Source: "{#MyStageDir}\WristDeskSpikes.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#MyStageDir}\openvr_api.dll"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#MyStageDir}\rime.dll"; DestDir: "{app}"; Flags: ignoreversion
+Source: "{#MyStageDir}\sherpa-onnx-c-api.dll"; DestDir: "{app}"; Flags: ignoreversion
+Source: "{#MyStageDir}\onnxruntime.dll"; DestDir: "{app}"; Flags: ignoreversion
+Source: "{#MyStageDir}\onnxruntime_providers_shared.dll"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#MyStageDir}\wristdesk.vrmanifest"; DestDir: "{app}"; Flags: ignoreversion
+#ifdef IncludeVoiceModel
 Source: "{#MyStageDir}\assets\*"; DestDir: "{app}\assets"; Flags: ignoreversion recursesubdirs createallsubdirs
+#else
+Source: "{#MyStageDir}\assets\*"; DestDir: "{app}\assets"; Excludes: "asr\sense-voice\*"; Flags: ignoreversion recursesubdirs createallsubdirs
+#endif
 Source: "{#MyStageDir}\licenses\*"; DestDir: "{app}\licenses"; Flags: ignoreversion recursesubdirs createallsubdirs
 Source: "..\README.md"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\LICENSE"; DestDir: "{app}"; Flags: ignoreversion

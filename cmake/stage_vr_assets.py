@@ -17,6 +17,7 @@ def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--src-vr", required=True)
     parser.add_argument("--src-ime", required=True)
+    parser.add_argument("--src-asr", required=False, default="")
     parser.add_argument("--src-icons", required=False, default="")
     parser.add_argument("--out-dir", required=True)
     parser.add_argument("--app-key", required=True)
@@ -154,6 +155,33 @@ def main() -> int:
             dst = out_icons / name
             if not dst.exists() or dst.stat().st_size != item.stat().st_size or dst.read_bytes() != item.read_bytes():
                 shutil.copy2(item, dst)
+
+    # 6. Copy ASR assets (e.g. silero_vad.onnx, optional pre-bundled sense-voice model) recursively when provided
+    if args.src_asr:
+        src_asr = pathlib.Path(args.src_asr)
+        if src_asr.exists():
+            out_asr = out_dir / "assets" / "asr"
+            out_asr.mkdir(parents=True, exist_ok=True)
+            large_file_threshold = 4 * 1024 * 1024
+            for item in src_asr.rglob("*"):
+                if item.is_file():
+                    rel = item.relative_to(src_asr)
+                    dst = out_asr / rel
+                    dst.parent.mkdir(parents=True, exist_ok=True)
+                    should_copy = False
+                    if not dst.exists():
+                        should_copy = True
+                    else:
+                        s_stat = item.stat()
+                        d_stat = dst.stat()
+                        if s_stat.st_size != d_stat.st_size:
+                            should_copy = True
+                        elif s_stat.st_size > large_file_threshold:
+                            should_copy = int(s_stat.st_mtime) != int(d_stat.st_mtime)
+                        else:
+                            should_copy = item.read_bytes() != dst.read_bytes()
+                    if should_copy:
+                        shutil.copy2(item, dst)
 
     return 0
 

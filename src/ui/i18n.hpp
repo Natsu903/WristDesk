@@ -53,6 +53,21 @@ enum class StrId : std::uint16_t {
   KbModeSwitchRawText,
   KbModeSwitchDiscard,
   KbModeSwitchContinue,
+  KbCtrl,
+
+  // Voice Dynamic Island
+  VoiceListening,
+  VoicePaused,
+  VoiceRecognizing,
+  VoiceLoadingModel,
+  VoiceModelMissing,
+  VoiceModelMissingHint,
+  VoiceDownloading,
+  VoiceExtracting,
+  VoiceDefaultMic,
+  VoiceNoMic,
+  VoiceBackspace,
+  VoiceSelectMicHeader,
 
   // Settings header & paused recovery
   SettingsHeaderNormal,

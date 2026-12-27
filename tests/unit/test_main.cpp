@@ -315,10 +315,11 @@ void testKeyboardAndUtf8() {
   auto outTab = kb.handleKey({KeyIntentKind::Tab});
   CHECK(outTab.textCommands.empty() && kb.focusTicket().has_value());
 
-  // Enter while composing selects first candidate, NEVER sends VK_RETURN
-  auto outEnter = kb.handleKey({KeyIntentKind::Enter});
-  CHECK(outEnter.forwardToIme && outEnter.imeIntent.kind == KeyIntentKind::SelectCandidate);
-  CHECK(outEnter.textCommands.empty());
+  // Space while composing still selects first candidate, NEVER sends VK_RETURN
+  auto outSpace = kb.handleKey({KeyIntentKind::Space});
+  CHECK(outSpace.forwardToIme && outSpace.imeIntent.kind == KeyIntentKind::SelectCandidate &&
+        outSpace.imeIntent.candidateIndex == 0u);
+  CHECK(outSpace.textCommands.empty());
 
   // Duplicate CommitId deduplicated
   ImeResult commit{};
@@ -328,6 +329,38 @@ void testKeyboardAndUtf8() {
   commit.snapshot.editSequence = 2;
   CHECK(kb.onImeResult(commit).has_value());
   CHECK(!kb.onImeResult(commit).has_value());
+
+  // Enter while composing commits raw ASCII letters directly as UnicodeText without newline
+  kb.handleKey({KeyIntentKind::Char, "e"});
+  kb.handleKey({KeyIntentKind::Char, "n"});
+  ImeResult res2{};
+  res2.snapshot.compositionId = CompositionId{2};
+  res2.snapshot.editSequence = 1;
+  res2.snapshot.preeditUtf8 = "en";
+  res2.snapshot.candidates = {{"嗯", ""}};
+  CHECK(!kb.onImeResult(res2).has_value());
+  CHECK(kb.phase() == KeyboardPhase::Composing);
+
+  auto outEnter = kb.handleKey({KeyIntentKind::Enter});
+  CHECK(!outEnter.forwardToIme && outEnter.clearImeComposition);
+  CHECK(!kb.hasPendingComposition() && kb.phase() == KeyboardPhase::Ready);
+  CHECK(outEnter.textCommands.size() == 1u);
+  CHECK(outEnter.textCommands[0].kind == TextDispatchKind::UnicodeText);
+  CHECK(outEnter.textCommands[0].textUtf8 == "en");
+
+  // Enter when NOT composing sends VK_RETURN (0x0D) in Desktop mode and VrcChatboxSend in VRC mode
+  auto outIdleEnter = kb.handleKey({KeyIntentKind::Enter});
+  CHECK(!outIdleEnter.forwardToIme && outIdleEnter.textCommands.size() == 1u);
+  CHECK(outIdleEnter.textCommands[0].kind == TextDispatchKind::VirtualKey);
+  CHECK(outIdleEnter.textCommands[0].vkCode == 0x0Du);
+  {
+    KeyboardStateMachine vrcKb;
+    vrcKb.setOutputTarget(KeyboardOutputTarget::VrcOsc);
+    vrcKb.show(std::nullopt, true);
+    auto vrcIdleEnter = vrcKb.handleKey({KeyIntentKind::Enter});
+    CHECK(vrcIdleEnter.textCommands.size() == 1u);
+    CHECK(vrcIdleEnter.textCommands[0].kind == TextDispatchKind::VrcChatboxSend);
+  }
 
   // Focus change discards pending state & rejects stale commit
   FocusTicket t2{FocusEpoch{2}, 200, 201, 99, 100, "browser", false};
@@ -3001,6 +3034,374 @@ void testTextSelectCopyGestureAndHintBubble() {
   }
 }
 
+void testCtrlKeyEnterRawAndVoiceIsland() {
+  using namespace wd::app;
+  using namespace wd::domain;
+  using namespace wd::ui;
+
+  const FocusTicket t1{FocusEpoch{1}, 100, 101, 42, 43, "notepad", false};
+
+  auto rectsOverlap = [](const RectF& a, const RectF& b) {
+    return a.x < b.right() && a.right() > b.x && a.y < b.bottom() && a.bottom() > b.y;
+  };
+  auto findByAction = [](const PanelLayout& layout, ActionId action) -> const LayoutItem* {
+    for (const auto& it : layout.items) {
+      if (it.actionId == action) return &it;
+    }
+    return nullptr;
+  };
+  auto hitCenter = [](const PanelLayout& layout, const LayoutItem& it) {
+    const Vec2 uv{
+        (it.rect.x + it.rect.width * 0.5f) / layout.logicalSize.x,
+        (it.rect.y + it.rect.height * 0.5f) / layout.logicalSize.y,
+    };
+    return hitTestLayout(layout, uv, 0.5f);
+  };
+  auto isInteractive = [](const LayoutItem& it) {
+    return it.kind == ControlKind::Button ||
+           it.kind == ControlKind::KeyButton ||
+           it.kind == ControlKind::CandidateItem;
+  };
+
+  // Test 1: Two-state one-shot Ctrl modifier
+  {
+    KeyboardStateMachine kb;
+    kb.show(t1, true);
+    kb.setChineseModeDirect(true);
+
+    // Toggle ON then OFF
+    kb.handleKey({KeyIntentKind::CtrlToggle});
+    CHECK(kb.ctrlArmed());
+    kb.handleKey({KeyIntentKind::CtrlToggle});
+    CHECK(!kb.ctrlArmed());
+
+    // Ctrl + 'c' in Chinese mode emits VirtualKey 'C' with ctrlModifier and auto-disarms
+    kb.handleKey({KeyIntentKind::CtrlToggle});
+    CHECK(kb.ctrlArmed());
+    auto outCtrlC = kb.handleKey({KeyIntentKind::Char, "c"});
+    CHECK(!outCtrlC.forwardToIme);
+    CHECK(outCtrlC.textCommands.size() == 1u);
+    CHECK(outCtrlC.textCommands[0].kind == TextDispatchKind::VirtualKey);
+    CHECK(outCtrlC.textCommands[0].vkCode == static_cast<std::uint16_t>('C'));
+    CHECK(outCtrlC.textCommands[0].ctrlModifier);
+    CHECK(!kb.ctrlArmed());
+
+    // Ctrl + 'a' while composing pinyin "ni" clears composition and emits Ctrl+A
+    kb.handleKey({KeyIntentKind::Char, "n"});
+    kb.handleKey({KeyIntentKind::Char, "i"});
+    ImeResult snap{};
+    snap.snapshot.compositionId = CompositionId{1};
+    snap.snapshot.editSequence = 1;
+    snap.snapshot.preeditUtf8 = "ni";
+    snap.snapshot.candidates = {{"你", ""}};
+    CHECK(!kb.onImeResult(snap).has_value());
+    CHECK(kb.hasPendingComposition());
+
+    kb.handleKey({KeyIntentKind::CtrlToggle});
+    CHECK(kb.ctrlArmed());
+    auto outCtrlA = kb.handleKey({KeyIntentKind::Char, "a"});
+    CHECK(outCtrlA.clearImeComposition && !kb.hasPendingComposition());
+    CHECK(kb.phase() == KeyboardPhase::Ready);
+    CHECK(!outCtrlA.forwardToIme);
+    CHECK(outCtrlA.textCommands.size() == 1u);
+    CHECK(outCtrlA.textCommands[0].kind == TextDispatchKind::VirtualKey);
+    CHECK(outCtrlA.textCommands[0].vkCode == static_cast<std::uint16_t>('A'));
+    CHECK(outCtrlA.textCommands[0].ctrlModifier);
+    CHECK(!kb.ctrlArmed());
+
+    // Ctrl + ArrowLeft emits extended VK_LEFT (0x25) with ctrlModifier
+    kb.handleKey({KeyIntentKind::CtrlToggle});
+    auto outCtrlLeft = kb.handleKey({KeyIntentKind::ArrowLeft});
+    CHECK(outCtrlLeft.textCommands.size() == 1u);
+    CHECK(outCtrlLeft.textCommands[0].kind == TextDispatchKind::VirtualKey);
+    CHECK(outCtrlLeft.textCommands[0].vkCode == 0x25u);
+    CHECK(outCtrlLeft.textCommands[0].extendedKey);
+    CHECK(outCtrlLeft.textCommands[0].ctrlModifier);
+    CHECK(!kb.ctrlArmed());
+
+    // Ctrl + Backspace in VRC OSC mode clears draft and resets ctrlArmed
+    kb.setOutputTarget(KeyboardOutputTarget::VrcOsc);
+    kb.setChineseModeDirect(false);
+    for (char ch : std::string("hello")) {
+      kb.handleKey({KeyIntentKind::Char, std::string(1, ch)});
+    }
+    CHECK(kb.vrcDraftUtf8() == "hello");
+    kb.handleKey({KeyIntentKind::CtrlToggle});
+    CHECK(kb.ctrlArmed());
+    auto outCtrlBs = kb.handleKey({KeyIntentKind::Backspace});
+    CHECK(kb.vrcDraftUtf8().empty());
+    CHECK(outCtrlBs.textCommands.size() == 1u);
+    CHECK(outCtrlBs.textCommands[0].kind == TextDispatchKind::VrcChatboxTyping);
+    CHECK(!outCtrlBs.textCommands[0].typingActive);
+    CHECK(!kb.ctrlArmed());
+
+    // ctrlArmed resets on setOutputTarget(), clearFocus(), and hide()
+    kb.handleKey({KeyIntentKind::CtrlToggle});
+    CHECK(kb.ctrlArmed());
+    kb.setOutputTarget(KeyboardOutputTarget::Desktop);
+    CHECK(!kb.ctrlArmed());
+
+    kb.setFocusTicket(t1);
+    kb.handleKey({KeyIntentKind::CtrlToggle});
+    CHECK(kb.ctrlArmed());
+    kb.clearFocus();
+    CHECK(!kb.ctrlArmed());
+
+    kb.setFocusTicket(t1);
+    kb.handleKey({KeyIntentKind::CtrlToggle});
+    CHECK(kb.ctrlArmed());
+    kb.hide();
+    CHECK(!kb.ctrlArmed());
+  }
+
+  // Test 2: Enter while composing in Desktop and VRC OSC modes
+  {
+    KeyboardStateMachine kb;
+    kb.show(t1, true);
+    kb.setOutputTarget(KeyboardOutputTarget::Desktop);
+    kb.setChineseModeDirect(true);
+
+    for (char ch : std::string("hello")) {
+      kb.handleKey({KeyIntentKind::Char, std::string(1, ch)});
+    }
+    ImeResult deskSnap{};
+    deskSnap.snapshot.compositionId = CompositionId{10};
+    deskSnap.snapshot.editSequence = 5;
+    deskSnap.snapshot.preeditUtf8 = "he llo";
+    deskSnap.snapshot.candidates = {{"喝", ""}};
+    CHECK(!kb.onImeResult(deskSnap).has_value());
+    CHECK(kb.hasPendingComposition());
+
+    auto deskEnter = kb.handleKey({KeyIntentKind::Enter});
+    CHECK(!deskEnter.forwardToIme && deskEnter.clearImeComposition);
+    CHECK(!kb.hasPendingComposition() && kb.phase() == KeyboardPhase::Ready);
+    CHECK(deskEnter.textCommands.size() == 1u);
+    CHECK(deskEnter.textCommands[0].kind == TextDispatchKind::UnicodeText);
+    CHECK(deskEnter.textCommands[0].textUtf8 == "hello");
+
+    // VRC OSC mode: first Enter commits raw letters to draft; second Enter sends chatbox
+    kb.setOutputTarget(KeyboardOutputTarget::VrcOsc);
+    kb.setChineseModeDirect(true);
+    for (char ch : std::string("vrchat")) {
+      kb.handleKey({KeyIntentKind::Char, std::string(1, ch)});
+    }
+    ImeResult vrcSnap{};
+    vrcSnap.snapshot.compositionId = CompositionId{11};
+    vrcSnap.snapshot.editSequence = 6;
+    vrcSnap.snapshot.preeditUtf8 = "vrchat";
+    vrcSnap.snapshot.candidates = {{"无", ""}};
+    CHECK(!kb.onImeResult(vrcSnap).has_value());
+    CHECK(kb.hasPendingComposition());
+
+    auto vrcEnter1 = kb.handleKey({KeyIntentKind::Enter});
+    CHECK(!vrcEnter1.forwardToIme && vrcEnter1.clearImeComposition);
+    CHECK(!kb.hasPendingComposition());
+    CHECK(kb.vrcDraftUtf8() == "vrchat");
+    CHECK(vrcEnter1.textCommands.size() == 1u);
+    CHECK(vrcEnter1.textCommands[0].kind == TextDispatchKind::VrcChatboxTyping);
+    CHECK(vrcEnter1.textCommands[0].typingActive);
+
+    auto vrcEnter2 = kb.handleKey({KeyIntentKind::Enter});
+    CHECK(vrcEnter2.textCommands.size() == 1u);
+    CHECK(vrcEnter2.textCommands[0].kind == TextDispatchKind::VrcChatboxSend);
+    CHECK(vrcEnter2.textCommands[0].textUtf8 == "vrchat");
+    CHECK(vrcEnter2.textCommands[0].playNotificationSfx);
+  }
+
+  // Test 3: injectVoiceText
+  {
+    const std::string voiceSample = reinterpret_cast<const char*>(u8"你好 WristDesk！");
+
+    KeyboardStateMachine kb;
+    kb.setOutputTarget(KeyboardOutputTarget::Desktop);
+    kb.show(t1, true);
+
+    auto v1 = kb.injectVoiceText(voiceSample);
+    CHECK(!v1.clearImeComposition);
+    CHECK(v1.textCommands.size() == 1u);
+    CHECK(v1.textCommands[0].kind == TextDispatchKind::UnicodeText);
+    CHECK(v1.textCommands[0].textUtf8 == voiceSample);
+
+    // Active pinyin composition cleared before committing voice text
+    kb.setChineseModeDirect(true);
+    kb.handleKey({KeyIntentKind::Char, "n"});
+    kb.handleKey({KeyIntentKind::Char, "i"});
+    ImeResult snap{};
+    snap.snapshot.compositionId = CompositionId{20};
+    snap.snapshot.editSequence = 1;
+    snap.snapshot.preeditUtf8 = "ni";
+    snap.snapshot.candidates = {{"你", ""}};
+    CHECK(!kb.onImeResult(snap).has_value());
+    CHECK(kb.hasPendingComposition());
+
+    auto v2 = kb.injectVoiceText(voiceSample);
+    CHECK(v2.clearImeComposition && !kb.hasPendingComposition());
+    CHECK(kb.phase() == KeyboardPhase::Ready);
+    CHECK(v2.textCommands.size() == 1u);
+    CHECK(v2.textCommands[0].kind == TextDispatchKind::UnicodeText);
+    CHECK(v2.textCommands[0].textUtf8 == voiceSample);
+
+    // VRC OSC mode appends and enforces 144-codepoint clamp with beepLimit
+    kb.setOutputTarget(KeyboardOutputTarget::VrcOsc);
+    kb.show(std::nullopt, true);
+    auto v3 = kb.injectVoiceText(voiceSample);
+    CHECK(!v3.beepLimit);
+    CHECK(v3.textCommands.size() == 1u);
+    CHECK(v3.textCommands[0].kind == TextDispatchKind::VrcChatboxTyping);
+    CHECK(v3.textCommands[0].typingActive);
+    CHECK(kb.vrcDraftUtf8() == voiceSample);
+
+    const std::string overflow(160u, 'z');
+    auto v4 = kb.injectVoiceText(overflow);
+    CHECK(v4.beepLimit);
+    CHECK(kb.vrcDraftCodePointCount() == KeyboardStateMachine::kVrcDraftMaxCodePoints);
+  }
+
+  // Test 4: Keyboard Row 4 layout (Ctrl + Mic), VoiceIsland layout + hit-test, DynamicIslandTrack
+  {
+    LayoutEngine eng;
+
+    // Desktop keyboard Row 4
+    KeyboardViewModel deskVm{};
+    deskVm.outputTarget = KeyboardOutputTarget::Desktop;
+    const PanelLayout deskLayout = eng.buildKeyboardLayout(deskVm, LayoutRevision{1});
+    const LayoutItem* ctrlItem = findByAction(deskLayout, ActionId::KbCtrlToggle);
+    const LayoutItem* micItem = findByAction(deskLayout, ActionId::KbVoiceToggle);
+    CHECK(ctrlItem != nullptr);
+    CHECK(micItem != nullptr);
+    const RectF expectedDeskMic = LayoutEngine::keyboardMicButtonRect(false);
+    if (micItem) {
+      CHECK(near(micItem->rect.x, expectedDeskMic.x));
+      CHECK(near(micItem->rect.y, expectedDeskMic.y));
+      CHECK(near(micItem->rect.width, expectedDeskMic.width));
+      CHECK(near(micItem->rect.height, expectedDeskMic.height));
+    }
+
+    // All 37 KbKey indices (0..36) preserved
+    std::vector<bool> seenKeys(37u, false);
+    std::size_t keyCount = 0;
+    for (const auto& it : deskLayout.items) {
+      if (it.kind == ControlKind::KeyButton) {
+        ++keyCount;
+        CHECK(it.param < 37u);
+        if (it.param < 37u) seenKeys[it.param] = true;
+      }
+    }
+    CHECK(keyCount == 37u);
+    for (bool seen : seenKeys) CHECK(seen);
+
+    // Zero overlap on Row 4
+    std::vector<LayoutItem> row4Items;
+    for (const auto& it : deskLayout.items) {
+      if (isInteractive(it) && it.rect.y >= 260.0f) {
+        row4Items.push_back(it);
+      }
+    }
+    for (std::size_t i = 0; i < row4Items.size(); ++i) {
+      for (std::size_t j = i + 1; j < row4Items.size(); ++j) {
+        CHECK(!rectsOverlap(row4Items[i].rect, row4Items[j].rect));
+      }
+    }
+
+    // VoiceIsland compact mode
+    VoiceIslandViewModel vvm{};
+    vvm.visible = true;
+    vvm.state = VoiceUiState::Listening;
+    vvm.micPickerOpen = false;
+    const PanelLayout compact = eng.buildVoiceIslandLayout(vvm, LayoutRevision{1});
+    CHECK(compact.isDynamicIsland);
+    CHECK(near(compact.logicalSize.y, LayoutEngine::kVoiceIslandCompactHeight));
+
+    const LayoutItem* listenBtn = findByAction(compact, ActionId::VoiceToggleListen);
+    const LayoutItem* micListBtn = findByAction(compact, ActionId::VoiceToggleMicList);
+    const LayoutItem* bsBtn = findByAction(compact, ActionId::VoiceBackspace);
+    const LayoutItem* closeBtn = findByAction(compact, ActionId::VoiceClose);
+    CHECK(listenBtn != nullptr);
+    CHECK(micListBtn != nullptr);
+    CHECK(bsBtn != nullptr);
+    CHECK(closeBtn != nullptr);
+    if (bsBtn) {
+      auto h = hitCenter(compact, *bsBtn);
+      CHECK(h.has_value() && h->actionId == ActionId::VoiceBackspace);
+    }
+    if (micListBtn) {
+      auto h = hitCenter(compact, *micListBtn);
+      CHECK(h.has_value() && h->actionId == ActionId::VoiceToggleMicList);
+    }
+
+    // VoiceIsland expanded mic-picker mode (3 devices)
+    vvm.micPickerOpen = true;
+    vvm.devices = {
+        {"mic-0", "Default Mic", true, true},
+        {"mic-1", "Valve Index Mic", false, false},
+        {"mic-2", "USB Condenser", false, false},
+    };
+    const PanelLayout expanded = eng.buildVoiceIslandLayout(vvm, LayoutRevision{2});
+    CHECK(expanded.isDynamicIsland);
+    CHECK(expanded.logicalSize.y > compact.logicalSize.y);
+    const LayoutItem* sel0 = findByAction(expanded, ActionId::VoiceSelectMic0);
+    const LayoutItem* sel1 = findByAction(expanded, ActionId::VoiceSelectMic1);
+    const LayoutItem* sel2 = findByAction(expanded, ActionId::VoiceSelectMic2);
+    CHECK(sel0 != nullptr);
+    CHECK(sel1 != nullptr);
+    CHECK(sel2 != nullptr);
+    if (sel1) {
+      auto h = hitCenter(expanded, *sel1);
+      CHECK(h.has_value() && h->actionId == ActionId::VoiceSelectMic1);
+    }
+
+    // VoiceIsland ModelMissing state shows VoiceDownloadModel
+    VoiceIslandViewModel missingVm{};
+    missingVm.visible = true;
+    missingVm.state = VoiceUiState::ModelMissing;
+    missingVm.micPickerOpen = false;
+    const PanelLayout missing = eng.buildVoiceIslandLayout(missingVm, LayoutRevision{3});
+    CHECK(missing.isDynamicIsland);
+    CHECK(findByAction(missing, ActionId::VoiceDownloadModel) != nullptr);
+
+    // DynamicIslandTrack smooth open and clean close
+    DynamicIslandTrack track;
+    CHECK(!track.isVisible() && !track.isActive() && track.progress() == 0.0f);
+    track.open();
+    CHECK(track.isVisible() && track.isActive());
+    CHECK(track.advance(0.016));
+    const float midProgress = track.progress();
+    CHECK(midProgress > 0.0f);
+    for (int i = 0; i < 60; ++i) {
+      track.advance(0.016);
+    }
+    CHECK(track.isVisible());
+    CHECK(!track.isActive());
+    CHECK(near(track.progress(), 1.0f, 1e-3f));
+
+    track.close();
+    CHECK(track.isActive());
+    for (int i = 0; i < 30; ++i) {
+      track.advance(0.016);
+    }
+    CHECK(!track.isVisible());
+    CHECK(!track.isActive());
+    CHECK(track.progress() == 0.0f);
+  }
+
+  // Test 5: Settings round-trip for voiceMicDeviceId
+  {
+    const auto tmpDir = makeUniqueTempDir("wristdesk_voice_mic");
+    const auto cfgPath = tmpDir / "settings.json";
+    wd::platform::JsonSettingsStore store(cfgPath);
+
+    Settings s = makeDefaultSettings();
+    s.keyboard.voiceMicDeviceId = "{0.0.1.00000000}.{12345678-1234-1234-1234-1234567890ab}";
+    CHECK(store.save(s).ok());
+    auto loaded = store.load();
+    CHECK(loaded.ok());
+    CHECK(loaded.value().keyboard.voiceMicDeviceId == s.keyboard.voiceMicDeviceId);
+
+    std::error_code ec;
+    std::filesystem::remove_all(tmpDir, ec);
+  }
+}
+
 }  // namespace
 
 int main() {
@@ -3026,6 +3427,7 @@ int main() {
   testTrilingualLocalizationAndSettingsLanguageSwitcher();
   testSteamVrAppConfigStaleManifestDiscovery();
   testTextSelectCopyGestureAndHintBubble();
+  testCtrlKeyEnterRawAndVoiceIsland();
 
   std::cout << "Unit tests finished: passed=" << g_passed << " failed=" << g_failed << "\n";
   return g_failed == 0 ? 0 : 1;

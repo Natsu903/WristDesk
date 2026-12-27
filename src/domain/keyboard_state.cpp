@@ -11,6 +11,7 @@ namespace vk {
 constexpr std::uint16_t Back = 0x08;
 constexpr std::uint16_t Tab = 0x09;
 constexpr std::uint16_t Return = 0x0D;
+constexpr std::uint16_t Space = 0x20;
 constexpr std::uint16_t Left = 0x25;
 constexpr std::uint16_t Right = 0x27;
 constexpr std::uint16_t Delete = 0x2E;
@@ -158,6 +159,7 @@ void KeyboardStateMachine::setOutputTarget(KeyboardOutputTarget target) {
   }
   clearCompositionState();
   endBackspaceHold();
+  ctrlArmed_ = false;
   outputTarget_ = target;
   if (phase_ != KeyboardPhase::Hidden && phase_ != KeyboardPhase::Unavailable) {
     if (outputTarget_ == KeyboardOutputTarget::VrcOsc) {
@@ -247,6 +249,7 @@ void KeyboardStateMachine::show(const std::optional<FocusTicket>& ticket, bool i
   // Restore user preference whenever engine is available (fixes Z05!).
   chineseMode_ = imeAvailable_ ? preferredChineseMode_ : false;
   page_ = KeyboardPage::Letters;
+  ctrlArmed_ = false;
   vrcDraftUtf8_.clear();
   vrcCaretCp_ = 0;
   clearCompositionState();
@@ -279,6 +282,7 @@ void KeyboardStateMachine::hide() {
   vrcCaretCp_ = 0;
   clearCompositionState();
   endBackspaceHold();
+  ctrlArmed_ = false;
   statusHint_.clear();
 }
 
@@ -333,6 +337,7 @@ void KeyboardStateMachine::onFocusChanged(const FocusTicket& newTicket) {
     focusTicket_.reset();
     clearCompositionState();
     endBackspaceHold();
+    ctrlArmed_ = false;
     phase_ = KeyboardPhase::TargetChanged;
     statusHint_ = "target_changed_reclick";
   }
@@ -340,6 +345,7 @@ void KeyboardStateMachine::onFocusChanged(const FocusTicket& newTicket) {
 
 void KeyboardStateMachine::clearFocus() {
   focusTicket_.reset();
+  ctrlArmed_ = false;
   if (outputTarget_ == KeyboardOutputTarget::VrcOsc) {
     return;
   }
@@ -420,19 +426,28 @@ KeyboardStateMachine::Output KeyboardStateMachine::handleKey(const KeyIntent& in
 
   // Local UI keys allowed even without target ticket.
   if (intent.kind == KeyIntentKind::ToggleSymbolsPage) {
+    ctrlArmed_ = false;
     page_ = (page_ == KeyboardPage::Letters) ? KeyboardPage::NumbersAndSymbols
                                              : KeyboardPage::Letters;
     return out;
   }
 
   if (intent.kind == KeyIntentKind::ShiftToggle) {
+    ctrlArmed_ = false;
     if (shiftMode_ == ShiftMode::Off) shiftMode_ = ShiftMode::Once;
     else if (shiftMode_ == ShiftMode::Once) shiftMode_ = ShiftMode::Locked;
     else shiftMode_ = ShiftMode::Off;
     return out;
   }
 
+  if (intent.kind == KeyIntentKind::CtrlToggle) {
+    ctrlArmed_ = !ctrlArmed_;
+    return out;
+  }
+
   if (intent.kind == KeyIntentKind::Cancel) {
+    const bool wasCtrlArmed = ctrlArmed_;
+    ctrlArmed_ = false;
     if (modeSwitchPrompt_.active) {
       modeSwitchPrompt_ = {};
       return out;
@@ -442,6 +457,9 @@ KeyboardStateMachine::Output KeyboardStateMachine::handleKey(const KeyIntent& in
       out.imeIntent = intent;
       clearCompositionState();
       if (focusTicket_ || outputTarget_ == KeyboardOutputTarget::VrcOsc) phase_ = KeyboardPhase::Ready;
+      return out;
+    }
+    if (wasCtrlArmed) {
       return out;
     }
     if (outputTarget_ == KeyboardOutputTarget::VrcOsc && !vrcDraftUtf8_.empty()) {
@@ -454,6 +472,7 @@ KeyboardStateMachine::Output KeyboardStateMachine::handleKey(const KeyIntent& in
   }
 
   if (intent.kind == KeyIntentKind::ToggleChinese) {
+    ctrlArmed_ = false;
     if (!imeAvailable_ && !chineseMode_) {
       statusHint_ = "ime_unavailable_english_only";
       return out;
@@ -474,6 +493,7 @@ KeyboardStateMachine::Output KeyboardStateMachine::handleKey(const KeyIntent& in
   // Desktop submission/editing keys require a valid FocusTicket (spec 14.1).
   // VRC OSC mode edits an internal draft and never requires a desktop focus ticket.
   if (!vrcMode && (!focusTicket_ || !focusTicket_->valid())) {
+    ctrlArmed_ = false;
     statusHint_ = (phase_ == KeyboardPhase::TargetChanged) ? "target_changed_reclick"
                                                            : "click_target_input";
     return out;
@@ -484,6 +504,105 @@ KeyboardStateMachine::Output KeyboardStateMachine::handleKey(const KeyIntent& in
   }
 
   const bool composing = hasPendingComposition();
+
+  // Two-state one-shot Ctrl modifier: consume on next combo key regardless of IME mode.
+  const bool isCtrlComboKey =
+      intent.kind == KeyIntentKind::Char ||
+      intent.kind == KeyIntentKind::Enter ||
+      intent.kind == KeyIntentKind::Backspace ||
+      intent.kind == KeyIntentKind::Delete ||
+      intent.kind == KeyIntentKind::Tab ||
+      intent.kind == KeyIntentKind::ArrowLeft ||
+      intent.kind == KeyIntentKind::ArrowRight ||
+      intent.kind == KeyIntentKind::Space;
+
+  if (ctrlArmed_ && isCtrlComboKey) {
+    ctrlArmed_ = false;
+    if (composing) {
+      clearCompositionState();
+      out.clearImeComposition = true;
+      phase_ = KeyboardPhase::Ready;
+    }
+    if (vrcMode) {
+      if (intent.kind == KeyIntentKind::Backspace) {
+        return clearVrcDraft();
+      }
+      return out;
+    }
+
+    std::uint16_t vkCode = 0;
+    bool extended = false;
+    bool invalidateFocus = false;
+
+    switch (intent.kind) {
+      case KeyIntentKind::Char:
+        if (intent.textUtf8.size() == 1) {
+          const auto ch = static_cast<unsigned char>(intent.textUtf8[0]);
+          if (ch >= 'a' && ch <= 'z') {
+            vkCode = static_cast<std::uint16_t>(ch - 'a' + 'A');
+          } else if (ch >= 'A' && ch <= 'Z') {
+            vkCode = static_cast<std::uint16_t>(ch);
+          } else if (ch >= '0' && ch <= '9') {
+            vkCode = static_cast<std::uint16_t>(ch);
+          } else {
+            switch (static_cast<char>(ch)) {
+              case '-': vkCode = 0xBD; break;   // VK_OEM_MINUS
+              case '/': vkCode = 0xBF; break;   // VK_OEM_2
+              case ',': vkCode = 0xBC; break;   // VK_OEM_COMMA
+              case '.': vkCode = 0xBE; break;   // VK_OEM_PERIOD
+              case ';': vkCode = 0xBA; break;   // VK_OEM_1
+              case '\'': vkCode = 0xDE; break;  // VK_OEM_7
+              default: break;
+            }
+          }
+        }
+        break;
+      case KeyIntentKind::Backspace:
+        vkCode = vk::Back;
+        break;
+      case KeyIntentKind::Delete:
+        vkCode = vk::Delete;
+        extended = true;
+        break;
+      case KeyIntentKind::Enter:
+        vkCode = vk::Return;
+        break;
+      case KeyIntentKind::Tab:
+        vkCode = vk::Tab;
+        invalidateFocus = true;
+        break;
+      case KeyIntentKind::ArrowLeft:
+        vkCode = vk::Left;
+        extended = true;
+        break;
+      case KeyIntentKind::ArrowRight:
+        vkCode = vk::Right;
+        extended = true;
+        break;
+      case KeyIntentKind::Space:
+        vkCode = vk::Space;
+        break;
+      default:
+        break;
+    }
+
+    if (vkCode != 0) {
+      TextDispatchCommand cmd{};
+      cmd.kind = TextDispatchKind::VirtualKey;
+      cmd.ticket = *focusTicket_;
+      cmd.vkCode = vkCode;
+      cmd.extendedKey = extended;
+      cmd.invalidateFocusAfter = invalidateFocus;
+      cmd.ctrlModifier = true;
+      out.textCommands.push_back(std::move(cmd));
+      if (invalidateFocus) {
+        focusTicket_.reset();
+        phase_ = KeyboardPhase::AwaitTarget;
+        statusHint_ = "click_target_input";
+      }
+    }
+    return out;
+  }
 
   // Validate candidate selection freshness.
   if (intent.kind == KeyIntentKind::SelectCandidate) {
@@ -515,6 +634,7 @@ KeyboardStateMachine::Output KeyboardStateMachine::handleKey(const KeyIntent& in
     if (!composing) return out;
     const std::string rawText = !rawPreeditAscii_.empty() ? rawPreeditAscii_ : snapshot_.preeditUtf8;
     clearCompositionState();
+    out.clearImeComposition = true;
     phase_ = KeyboardPhase::Ready;
     if (vrcMode) {
       bool truncated = false;
@@ -643,18 +763,28 @@ KeyboardStateMachine::Output KeyboardStateMachine::handleKey(const KeyIntent& in
 
   if (intent.kind == KeyIntentKind::Enter) {
     if (composing) {
-      // Spec 13.4: Enter confirms current selection WITHOUT sending newline.
-      if (!snapshot_.candidates.empty()) {
-        KeyIntent sel{};
-        sel.kind = KeyIntentKind::SelectCandidate;
-        sel.candidateIndex = 0;
-        sel.expectedPage = snapshot_.pageNo;
-        sel.expectedEditSeq = snapshot_.editSequence;
-        out.forwardToIme = true;
-        out.imeIntent = sel;
-      } else {
-        statusHint_ = "no_candidate_commit_raw_hint";
+      // Commit raw preedit ASCII letters directly without sending a newline.
+      const std::string rawText = !rawPreeditAscii_.empty() ? rawPreeditAscii_ : snapshot_.preeditUtf8;
+      clearCompositionState();
+      out.clearImeComposition = true;
+      phase_ = KeyboardPhase::Ready;
+      if (vrcMode) {
+        bool truncated = false;
+        const bool inserted = insertIntoVrcDraft(rawText, truncated);
+        if (truncated) out.beepLimit = true;
+        if (inserted) {
+          TextDispatchCommand cmd{};
+          cmd.kind = TextDispatchKind::VrcChatboxTyping;
+          cmd.typingActive = !vrcDraftUtf8_.empty();
+          out.textCommands.push_back(std::move(cmd));
+        }
+        return out;
       }
+      TextDispatchCommand cmd{};
+      cmd.kind = TextDispatchKind::UnicodeText;
+      cmd.ticket = *focusTicket_;
+      cmd.textUtf8 = rawText;
+      out.textCommands.push_back(std::move(cmd));
       return out;
     }
     if (vrcMode) {
@@ -783,6 +913,50 @@ KeyboardStateMachine::Output KeyboardStateMachine::handleKey(const KeyIntent& in
     return out;
   }
 
+  return out;
+}
+
+KeyboardStateMachine::Output KeyboardStateMachine::injectVoiceText(std::string_view textUtf8) {
+  Output out{};
+  if (textUtf8.empty() || phase_ == KeyboardPhase::Hidden || phase_ == KeyboardPhase::Unavailable) {
+    return out;
+  }
+
+  if (hasPendingComposition()) {
+    clearCompositionState();
+    out.clearImeComposition = true;
+    phase_ = (outputTarget_ == KeyboardOutputTarget::VrcOsc ||
+              (focusTicket_ && focusTicket_->valid()))
+                 ? KeyboardPhase::Ready
+                 : phase_;
+  }
+  ctrlArmed_ = false;
+
+  if (outputTarget_ == KeyboardOutputTarget::VrcOsc) {
+    clearTransientVrcHint();
+    bool truncated = false;
+    const bool inserted = insertIntoVrcDraft(textUtf8, truncated);
+    if (truncated) out.beepLimit = true;
+    if (inserted) {
+      TextDispatchCommand cmd{};
+      cmd.kind = TextDispatchKind::VrcChatboxTyping;
+      cmd.typingActive = !vrcDraftUtf8_.empty();
+      out.textCommands.push_back(std::move(cmd));
+    }
+    return out;
+  }
+
+  if (!focusTicket_ || !focusTicket_->valid()) {
+    statusHint_ = (phase_ == KeyboardPhase::TargetChanged) ? "target_changed_reclick"
+                                                           : "click_target_input";
+    return out;
+  }
+
+  TextDispatchCommand cmd{};
+  cmd.kind = TextDispatchKind::UnicodeText;
+  cmd.ticket = *focusTicket_;
+  cmd.textUtf8 = std::string(textUtf8);
+  out.textCommands.push_back(std::move(cmd));
   return out;
 }
 

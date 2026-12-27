@@ -235,7 +235,41 @@ LayoutItem makeGrabber(domain::RectF hitRect, float visW, float visH, float radi
   return grab;
 }
 
+std::string truncateUtf8DisplayCols(const std::string& utf8, std::size_t maxCols) {
+  std::size_t cols = 0;
+  std::size_t i = 0;
+  while (i < utf8.size()) {
+    const unsigned char c = static_cast<unsigned char>(utf8[i]);
+    std::size_t seqLen = 1;
+    std::size_t charCols = 1;
+    if (c < 0x80u) {
+      seqLen = 1;
+      charCols = 1;
+    } else if ((c & 0xE0u) == 0xC0u) {
+      seqLen = 2;
+      charCols = 1;
+    } else if ((c & 0xF0u) == 0xE0u) {
+      seqLen = 3;
+      charCols = 2;
+    } else if ((c & 0xF8u) == 0xF0u) {
+      seqLen = 4;
+      charCols = 2;
+    }
+    if (i + seqLen > utf8.size()) break;
+    if (cols + charCols > maxCols) {
+      return utf8.substr(0, i) + "\xE2\x80\xA6";
+    }
+    cols += charCols;
+    i += seqLen;
+  }
+  return utf8;
+}
+
 }  // namespace
+
+domain::RectF LayoutEngine::keyboardMicButtonRect(bool isVrc) {
+  return {788.0f, 265.0f + (isVrc ? 60.0f : 0.0f), 68.0f, 55.0f};
+}
 
 const std::vector<KeyDef>& LayoutEngine::keysForPage(domain::KeyboardPage page) const {
   return (page == domain::KeyboardPage::NumbersAndSymbols) ? symbolKeys() : letterKeys();
@@ -1144,19 +1178,35 @@ PanelLayout LayoutEngine::buildKeyboardLayout(
   pushKey(980.0f, 202.0f + yOff, 78.0f, 55.0f);
   pushKey(1066.0f, 202.0f + yOff, 118.0f, 55.0f);
 
-  // Row 4 (y=265+yOff): 5 KbKey (indices 32..36 unchanged) + Target Toggle button + KbClose button
-  pushKey(16.0f, 265.0f + yOff, 104.0f, 55.0f);   // ToggleSymbolsPage
-  pushKey(128.0f, 265.0f + yOff, 116.0f, 55.0f);  // ToggleChinese
+  // Row 4 (y=265+yOff, x=16..1184): Ctrl, 123, 中/英, 桌面/VRC, Space, Mic, Left, Right, 收起
+  // All 37 KbKey indices (0..36) remain UNCHANGED.
+  LayoutItem ctrlBtn{};
+  ctrlBtn.rect = {16.0f, 265.0f + yOff, 78.0f, 55.0f};
+  ctrlBtn.cornerRadius = 14.0f;
+  ctrlBtn.useSquircle = true;
+  ctrlBtn.kind = domain::ControlKind::Button;
+  ctrlBtn.actionId = domain::ActionId::KbCtrlToggle;
+  ctrlBtn.style = vm.ctrlArmed ? ItemStyle::Filled : ItemStyle::KeyFunction;
+  ctrlBtn.bg = vm.ctrlArmed ? theme::kAccent : theme::kFillKeyFunction;
+  ctrlBtn.fg = theme::kLabelPrimary;
+  ctrlBtn.label = tr(loc, StrId::KbCtrl);
+  ctrlBtn.fontSize = 18.0f;
+  ctrlBtn.bold = vm.ctrlArmed;
+  applyInteractionState(ctrlBtn, vm.hoveredAction, vm.pressedAction);
+  out.items.push_back(ctrlBtn);
+
+  pushKey(102.0f, 265.0f + yOff, 78.0f, 55.0f);   // idx 32: ToggleSymbolsPage
+  pushKey(188.0f, 265.0f + yOff, 102.0f, 55.0f);  // idx 33: ToggleChinese
 
   LayoutItem targetBtn{};
-  targetBtn.rect = {252.0f, 265.0f + yOff, 142.0f, 55.0f};
+  targetBtn.rect = {298.0f, 265.0f + yOff, 124.0f, 55.0f};
   targetBtn.cornerRadius = 14.0f;
   targetBtn.useSquircle = true;
   targetBtn.kind = domain::ControlKind::Button;
   targetBtn.actionId = domain::ActionId::KbToggleOutputTarget;
-  targetBtn.iconSize = 20.0f;
+  targetBtn.iconSize = 18.0f;
   targetBtn.iconPlacement = IconPlacement::LeadingCentered;
-  targetBtn.fontSize = 17.0f;
+  targetBtn.fontSize = 16.0f;
   if (isVrc) {
     targetBtn.style = ItemStyle::Filled;
     targetBtn.bg = theme::kAccent;
@@ -1175,12 +1225,28 @@ PanelLayout LayoutEngine::buildKeyboardLayout(
   applyInteractionState(targetBtn, vm.hoveredAction, vm.pressedAction);
   out.items.push_back(targetBtn);
 
-  pushKey(402.0f, 265.0f + yOff, 418.0f, 55.0f);  // Space
-  pushKey(828.0f, 265.0f + yOff, 90.0f, 55.0f);   // ArrowLeft
-  pushKey(926.0f, 265.0f + yOff, 90.0f, 55.0f);   // ArrowRight
+  pushKey(430.0f, 265.0f + yOff, 350.0f, 55.0f);  // idx 34: Space
+
+  LayoutItem micBtn{};
+  micBtn.rect = keyboardMicButtonRect(isVrc);
+  micBtn.cornerRadius = 14.0f;
+  micBtn.useSquircle = true;
+  micBtn.kind = domain::ControlKind::Button;
+  micBtn.actionId = domain::ActionId::KbVoiceToggle;
+  micBtn.iconName = "mic";
+  micBtn.iconPlacement = IconPlacement::IconOnly;
+  micBtn.iconSize = 24.0f;
+  micBtn.style = vm.voiceActive ? ItemStyle::Filled : ItemStyle::KeyFunction;
+  micBtn.bg = vm.voiceActive ? theme::kAccent : theme::kFillKeyFunction;
+  micBtn.fg = theme::kLabelPrimary;
+  applyInteractionState(micBtn, vm.hoveredAction, vm.pressedAction);
+  out.items.push_back(micBtn);
+
+  pushKey(864.0f, 265.0f + yOff, 76.0f, 55.0f);   // idx 35: ArrowLeft
+  pushKey(948.0f, 265.0f + yOff, 76.0f, 55.0f);   // idx 36: ArrowRight
 
   LayoutItem close{};
-  close.rect = {1024.0f, 265.0f + yOff, 160.0f, 55.0f};
+  close.rect = {1032.0f, 265.0f + yOff, 152.0f, 55.0f};
   close.cornerRadius = 14.0f;
   close.useSquircle = true;
   close.kind = domain::ControlKind::Button;
@@ -1831,6 +1897,243 @@ PanelLayout LayoutEngine::buildSettingsLayout(
                      "  ·  v" + vm.versionText;
     out.statusIsError = false;
   }
+  return out;
+}
+
+PanelLayout LayoutEngine::buildVoiceIslandLayout(
+    const app::VoiceIslandViewModel& vm, domain::LayoutRevision rev) const {
+  const UiLocale loc = parseUiLocale(vm.locale);
+  const std::size_t shownDevices = std::min<std::size_t>(6u, vm.devices.size());
+  const float totalH = vm.micPickerOpen
+                           ? (126.0f + static_cast<float>(std::max<std::size_t>(1u, shownDevices)) * 46.0f + 12.0f)
+                           : kVoiceIslandCompactHeight;
+
+  PanelLayout out{};
+  out.panel = domain::PanelKind::VoiceIsland;
+  out.revision = rev;
+  out.logicalSize = {kVoiceIslandLogicalWidth, totalH};
+  out.cornerRadius = vm.micPickerOpen ? 28.0f : 38.0f;
+  out.isDynamicIsland = true;
+  out.voiceWaveBars = vm.waveBars;
+  out.voiceWaveActive = (vm.state == app::VoiceUiState::Listening ||
+                         vm.state == app::VoiceUiState::Recognizing);
+  out.voiceSpeechDetected = vm.speechDetected && out.voiceWaveActive;
+  out.voicePaused = (vm.state == app::VoiceUiState::Paused);
+  out.voiceWaveRect = {14.0f, 12.0f, 46.0f, 46.0f};
+  out.voiceSublineRect = {22.0f, 61.0f, 536.0f, 20.0f};
+
+  // Left circular waveform / listen toggle button
+  LayoutItem listenBtn{};
+  listenBtn.rect = out.voiceWaveRect;
+  listenBtn.cornerRadius = 23.0f;
+  listenBtn.useSquircle = false;
+  listenBtn.kind = domain::ControlKind::Button;
+  listenBtn.style = ItemStyle::Glass;
+  listenBtn.actionId = domain::ActionId::VoiceToggleListen;
+  listenBtn.iconPlacement = IconPlacement::IconOnly;
+  listenBtn.iconSize = 20.0f;
+  if (out.voicePaused) {
+    listenBtn.iconName = "mic-off";
+    listenBtn.bg = Color::rgba(0xFF, 0xFF, 0xFF, 0x16);
+    listenBtn.fg = theme::kLabelSecondaryBright;
+  } else if (out.voiceWaveActive) {
+    // Renderer draws the crisp 7-bar reactive waveform inside voiceWaveRect.
+    listenBtn.iconName = "";
+    listenBtn.bg = out.voiceSpeechDetected
+                       ? Color::rgba(0x30, 0xD1, 0x58, 0x26)
+                       : Color::rgba(0x0A, 0x84, 0xFF, 0x24);
+    listenBtn.fg = out.voiceSpeechDetected ? theme::kGreen : theme::kAccent;
+  } else {
+    listenBtn.iconName = "mic";
+    listenBtn.bg = theme::kFillControl;
+    listenBtn.fg = (vm.state == app::VoiceUiState::Error) ? theme::kOrange : theme::kLabelPrimary;
+  }
+  listenBtn.enabled = (vm.state != app::VoiceUiState::DownloadingModel &&
+                       vm.state != app::VoiceUiState::ExtractingModel &&
+                       vm.state != app::VoiceUiState::ModelMissing);
+  applyInteractionState(listenBtn, vm.hoveredAction, vm.pressedAction);
+  out.items.push_back(listenBtn);
+
+  // Center pill: Download button when model missing, otherwise Mic selector dropdown
+  LayoutItem center{};
+  center.rect = {70.0f, 12.0f, 336.0f, 46.0f};
+  center.cornerRadius = 23.0f;
+  center.useSquircle = false;
+  center.kind = domain::ControlKind::Button;
+  if (vm.state == app::VoiceUiState::ModelMissing) {
+    center.style = ItemStyle::Filled;
+    center.actionId = domain::ActionId::VoiceDownloadModel;
+    center.iconName = "mic";
+    center.iconSize = 18.0f;
+    center.iconPlacement = IconPlacement::LeadingCentered;
+    center.label = tr(loc, StrId::VoiceModelMissing);
+    center.fontSize = 17.0f;
+    center.bold = true;
+    center.bg = theme::kAccent;
+    center.fg = theme::kLabelPrimary;
+  } else {
+    center.style = ItemStyle::Glass;
+    center.actionId = domain::ActionId::VoiceToggleMicList;
+    center.iconName = "mic";
+    center.iconSize = 18.0f;
+    center.trailingIconName = "chevrons-up-down";
+    center.iconPlacement = IconPlacement::Leading;
+    center.centered = false;
+    const std::string micRaw = vm.activeMicLabel.empty()
+                                   ? std::string(tr(loc, StrId::VoiceDefaultMic))
+                                   : vm.activeMicLabel;
+    center.label = truncateUtf8DisplayCols(micRaw, 22u);
+    center.fontSize = 16.5f;
+    center.bold = false;
+    center.bg = vm.micPickerOpen ? theme::kFillControlPressed : theme::kFillControl;
+    center.fg = theme::kLabelPrimary;
+  }
+  applyInteractionState(center, vm.hoveredAction, vm.pressedAction);
+  out.items.push_back(center);
+
+  // Right-1 Backspace pill
+  LayoutItem bs{};
+  bs.rect = {416.0f, 12.0f, 98.0f, 46.0f};
+  bs.cornerRadius = 23.0f;
+  bs.useSquircle = false;
+  bs.kind = domain::ControlKind::Button;
+  bs.style = ItemStyle::Glass;
+  bs.actionId = domain::ActionId::VoiceBackspace;
+  bs.iconName = "delete";
+  bs.iconSize = 19.0f;
+  bs.iconPlacement = IconPlacement::LeadingCentered;
+  bs.label = tr(loc, StrId::VoiceBackspace);
+  bs.fontSize = 16.0f;
+  bs.bold = false;
+  bs.bg = theme::kFillControl;
+  bs.fg = theme::kLabelPrimary;
+  applyInteractionState(bs, vm.hoveredAction, vm.pressedAction);
+  out.items.push_back(bs);
+
+  // Right-2 Close circle
+  LayoutItem close{};
+  close.rect = {522.0f, 12.0f, 44.0f, 44.0f};
+  close.cornerRadius = 22.0f;
+  close.useSquircle = false;
+  close.kind = domain::ControlKind::Button;
+  close.style = ItemStyle::Plain;
+  close.actionId = domain::ActionId::VoiceClose;
+  close.iconName = "x";
+  close.iconPlacement = IconPlacement::IconOnly;
+  close.iconSize = 20.0f;
+  close.fg = theme::kLabelSecondaryBright;
+  applyInteractionState(close, vm.hoveredAction, vm.pressedAction);
+  out.items.push_back(close);
+
+  // Bottom micro status / preview / download progress row
+  if (vm.state == app::VoiceUiState::DownloadingModel) {
+    const float pct = std::clamp(vm.downloadProgress, 0.0f, 1.0f);
+    const int pctInt = static_cast<int>(std::lround(pct * 100.0f));
+    out.voiceProgressBarValue = pct;
+    out.voiceProgressRect = {70.0f, 67.0f, 336.0f, 6.0f};
+    out.voiceSublineUtf8 = std::string(tr(loc, StrId::VoiceDownloading)) + " " + std::to_string(pctInt) + "%";
+  } else if (vm.state == app::VoiceUiState::Error) {
+    out.statusIsError = true;
+    out.voiceSublineUtf8 = vm.statusHintCode.empty()
+                               ? translateStatusHint("voice.model_load_failed", loc)
+                               : translateStatusHint(vm.statusHintCode, loc);
+  } else if (vm.state == app::VoiceUiState::ModelMissing) {
+    out.voiceSublineUtf8 = tr(loc, StrId::VoiceModelMissingHint);
+  } else if (vm.state == app::VoiceUiState::ExtractingModel) {
+    out.voiceSublineUtf8 = tr(loc, StrId::VoiceExtracting);
+  } else if (vm.state == app::VoiceUiState::LoadingModel) {
+    out.voiceSublineUtf8 = tr(loc, StrId::VoiceLoadingModel);
+  } else if (vm.state == app::VoiceUiState::Recognizing) {
+    out.voiceSublineUtf8 = vm.livePreviewUtf8.empty()
+                               ? std::string(tr(loc, StrId::VoiceRecognizing))
+                               : truncateUtf8DisplayCols(vm.livePreviewUtf8, 36u);
+  } else if (vm.state == app::VoiceUiState::Paused) {
+    out.voiceSublineUtf8 = tr(loc, StrId::VoicePaused);
+  } else if (!vm.statusHintCode.empty()) {
+    out.statusIsError = true;
+    out.voiceSublineUtf8 = translateStatusHint(vm.statusHintCode, loc);
+  } else if (!vm.livePreviewUtf8.empty()) {
+    out.voiceSublineUtf8 = truncateUtf8DisplayCols(vm.livePreviewUtf8, 36u);
+  } else {
+    out.voiceSublineUtf8 = tr(loc, StrId::VoiceListening);
+  }
+
+  // Expandable mic picker list
+  if (vm.micPickerOpen) {
+    LayoutItem sep{};
+    sep.rect = {20.0f, 88.0f, 540.0f, 1.0f};
+    sep.cornerRadius = 0.0f;
+    sep.useSquircle = false;
+    sep.kind = domain::ControlKind::None;
+    sep.style = ItemStyle::Separator;
+    sep.bg = theme::kSeparator;
+    sep.enabled = false;
+    out.items.push_back(sep);
+
+    LayoutItem header{};
+    header.rect = {20.0f, 94.0f, 540.0f, 24.0f};
+    header.cornerRadius = 0.0f;
+    header.useSquircle = false;
+    header.kind = domain::ControlKind::None;
+    header.style = ItemStyle::TextLabel;
+    header.centered = false;
+    header.label = tr(loc, StrId::VoiceSelectMicHeader);
+    header.fontSize = 13.5f;
+    header.bold = false;
+    header.fg = theme::kLabelSecondary;
+    header.bg = theme::kTransparent;
+    header.enabled = false;
+    out.items.push_back(header);
+
+    if (shownDevices == 0) {
+      LayoutItem emptyRow{};
+      emptyRow.rect = {16.0f, 122.0f, 548.0f, 40.0f};
+      emptyRow.cornerRadius = 14.0f;
+      emptyRow.useSquircle = true;
+      emptyRow.kind = domain::ControlKind::None;
+      emptyRow.style = ItemStyle::TextLabel;
+      emptyRow.centered = true;
+      emptyRow.label = tr(loc, StrId::VoiceNoMic);
+      emptyRow.fontSize = 15.5f;
+      emptyRow.fg = theme::kLabelTertiary;
+      emptyRow.bg = theme::kTransparent;
+      emptyRow.enabled = false;
+      out.items.push_back(emptyRow);
+    } else {
+      for (std::size_t i = 0; i < shownDevices; ++i) {
+        const auto& dev = vm.devices[i];
+        LayoutItem row{};
+        row.rect = {16.0f, 122.0f + static_cast<float>(i) * 46.0f, 548.0f, 40.0f};
+        row.cornerRadius = 14.0f;
+        row.useSquircle = true;
+        row.kind = domain::ControlKind::Button;
+        row.style = ItemStyle::VoiceIslandMicRow;
+        row.actionId = static_cast<domain::ActionId>(
+            static_cast<std::uint32_t>(domain::ActionId::VoiceSelectMic0) + static_cast<std::uint32_t>(i));
+        row.param = static_cast<std::uint32_t>(i);
+        row.centered = false;
+        row.selected = dev.selected;
+        row.hasStatusDot = dev.selected;
+        row.statusDotColor = theme::kGreen;
+        row.trailingIconName = dev.selected ? "check" : "";
+        row.iconPlacement = IconPlacement::Leading;
+        const std::string devLabel = dev.labelUtf8.empty()
+                                         ? std::string(tr(loc, StrId::VoiceDefaultMic))
+                                         : dev.labelUtf8;
+        row.label = truncateUtf8DisplayCols(devLabel, 38u);
+        if (dev.isDefault && devLabel != tr(loc, StrId::VoiceDefaultMic)) {
+          row.secondaryLabel = tr(loc, StrId::VoiceDefaultMic);
+        }
+        row.fontSize = 16.0f;
+        row.bold = dev.selected;
+        row.fg = theme::kLabelPrimary;
+        row.enabled = true;
+        applyInteractionState(row, vm.hoveredAction, vm.pressedAction);
+        out.items.push_back(row);
+      }
+    }
+  }
+
   return out;
 }
 

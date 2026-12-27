@@ -1,5 +1,6 @@
 #pragma once
 
+#include <array>
 #include <cstdint>
 #include <optional>
 #include <string>
@@ -84,6 +85,8 @@ struct KeyboardViewModel {
   domain::ShiftMode shiftMode{domain::ShiftMode::Off};
   bool chineseMode{true};
   bool imeAvailable{false};
+  bool ctrlArmed{false};
+  bool voiceActive{false};
   std::string targetAppName;
   std::string preeditUtf8;
   std::vector<domain::ImeCandidate> candidates;
@@ -133,7 +136,7 @@ struct SettingsViewModel {
   bool rightHandBound{false};
   bool ledgerEmpty{true};
   std::string lastErrorId;
-  std::string versionText{"1.3.0"};
+  std::string versionText{"1.4.0"};
   bool confirmClearLearnOpen{false};
   bool suspended{false};
   bool isDashboard{false};
@@ -160,6 +163,42 @@ struct DiagnosticsSnapshot {
   std::string lastErrorId;
   std::uint64_t framesArrived{0};
   std::uint64_t framesSubmitted{0};
+};
+
+enum class VoiceUiState : std::uint8_t {
+  Idle = 0,
+  LoadingModel,
+  Listening,
+  Paused,
+  Recognizing,
+  ModelMissing,
+  DownloadingModel,
+  ExtractingModel,
+  Error,
+};
+
+struct VoiceMicChoice {
+  std::string idUtf8;
+  std::string labelUtf8;
+  bool isDefault{false};
+  bool selected{false};
+};
+
+struct VoiceIslandViewModel {
+  std::string locale{"zh-CN"};
+  bool visible{false};
+  VoiceUiState state{VoiceUiState::Idle};
+  float morphT{1.0f};             // 0..1 spring expansion progress from Mic button
+  float downloadProgress{0.0f};   // 0..1
+  std::array<float, 7> waveBars{0.15f, 0.15f, 0.15f, 0.15f, 0.15f, 0.15f, 0.15f};
+  bool speechDetected{false};
+  bool micPickerOpen{false};
+  std::string activeMicLabel;
+  std::string statusHintCode;     // optional error/hint code
+  std::string livePreviewUtf8;    // short snippet of last recognized text
+  std::vector<VoiceMicChoice> devices;  // up to 6 shown in picker
+  domain::ActionId hoveredAction{domain::ActionId::None};
+  domain::ActionId pressedAction{domain::ActionId::None};
 };
 
 }  // namespace wd::app

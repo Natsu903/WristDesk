@@ -295,6 +295,9 @@ domain::Result<app::Settings, domain::Error> JsonSettingsStore::load() {
     if (kb.contains("vrcOscAutoDiscover") && kb["vrcOscAutoDiscover"].is_boolean()) {
       s.keyboard.vrcOscAutoDiscover = kb["vrcOscAutoDiscover"].get<bool>();
     }
+    if (kb.contains("voiceMicDeviceId") && kb["voiceMicDeviceId"].is_string()) {
+      s.keyboard.voiceMicDeviceId = kb["voiceMicDeviceId"].get<std::string>();
+    }
   }
 
   if (j.contains("performance") && j["performance"].is_object()) {
@@ -388,6 +391,7 @@ domain::VoidResult JsonSettingsStore::save(const app::Settings& raw) {
           {"vrcOscHost", s.keyboard.vrcOscHost},
           {"vrcOscPort", s.keyboard.vrcOscPort},
           {"vrcOscAutoDiscover", s.keyboard.vrcOscAutoDiscover},
+          {"voiceMicDeviceId", s.keyboard.voiceMicDeviceId},
       }},
       {"performance", {
           {"preset", presetToStr(s.performance.preset)},

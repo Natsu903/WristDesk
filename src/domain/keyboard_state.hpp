@@ -75,6 +75,7 @@ enum class KeyIntentKind : std::uint8_t {
   ArrowRight,
   Cancel,
   ShiftToggle,
+  CtrlToggle,
   ToggleChinese,
   ToggleSymbolsPage,
   SelectCandidate,
@@ -112,6 +113,7 @@ struct TextDispatchCommand {
   std::uint16_t vkCode{0};
   bool extendedKey{false};
   bool invalidateFocusAfter{false};
+  bool ctrlModifier{false};
   bool playNotificationSfx{true};
   bool typingActive{false};
 };
@@ -170,6 +172,7 @@ class KeyboardStateMachine {
   // Processes a confirmed key intent. Returns commands to send to IME worker or TextCommitter.
   struct Output {
     bool forwardToIme{false};
+    bool clearImeComposition{false};
     KeyIntent imeIntent{};
     std::vector<TextDispatchCommand> textCommands;
     bool beepLimit{false};
@@ -177,6 +180,7 @@ class KeyboardStateMachine {
   };
 
   Output handleKey(const KeyIntent& intent);
+  Output injectVoiceText(std::string_view textUtf8);
   Output clearVrcDraft();
   Output requestVrcSend();
 
@@ -201,6 +205,8 @@ class KeyboardStateMachine {
   KeyboardPhase phase() const { return phase_; }
   KeyboardPage page() const { return page_; }
   ShiftMode shiftMode() const { return shiftMode_; }
+  bool ctrlArmed() const { return ctrlArmed_; }
+  void clearCtrl() { ctrlArmed_ = false; }
   bool chineseMode() const { return chineseMode_; }
   bool imeAvailable() const { return imeAvailable_; }
   const std::optional<FocusTicket>& focusTicket() const { return focusTicket_; }
@@ -222,6 +228,7 @@ class KeyboardStateMachine {
   KeyboardPhase phase_{KeyboardPhase::Hidden};
   KeyboardPage page_{KeyboardPage::Letters};
   ShiftMode shiftMode_{ShiftMode::Off};
+  bool ctrlArmed_{false};
   bool preferredChineseMode_{true};  // Persisted user preference (never erased by temporary fallback! fixes Z05)
   bool chineseMode_{true};
   bool imeAvailable_{false};

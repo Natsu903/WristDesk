@@ -115,6 +115,7 @@ enum class OverlaySlot : std::uint8_t {
   Settings,
   Pointer,
   Dashboard,
+  VoiceIsland,
 };
 
 struct IOverlayHost {

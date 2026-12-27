@@ -90,6 +90,9 @@ Settings clampSettings(Settings s) {
   if (s.keyboard.vrcOscPort < 1024u) {
     s.keyboard.vrcOscPort = 9000u;
   }
+  if (s.keyboard.voiceMicDeviceId.size() > 512u) {
+    s.keyboard.voiceMicDeviceId.clear();
+  }
 
   if (s.performance.customFps != 0) {
     s.performance.customFps = clampAllowedDesktopFps(s.performance.customFps);

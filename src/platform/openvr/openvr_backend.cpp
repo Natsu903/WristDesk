@@ -254,6 +254,7 @@ domain::VoidResult OpenVrOverlayHost::createOverlays() {
   if (auto r = createNormal(app::OverlaySlot::Keyboard, ".keyboard", "WristDesk Keyboard"); !r) return r;
   if (auto r = createNormal(app::OverlaySlot::Settings, ".settings", "WristDesk Settings"); !r) return r;
   if (auto r = createNormal(app::OverlaySlot::Pointer, ".pointer", "WristDesk Pointer"); !r) return r;
+  if (auto r = createNormal(app::OverlaySlot::VoiceIsland, ".voice_island", "WristDesk Voice Island"); !r) return r;
 
   // Dashboard overlay pair
   vr::VROverlayHandle_t dashMain = vr::k_ulOverlayHandleInvalid;
@@ -277,6 +278,7 @@ domain::VoidResult OpenVrOverlayHost::createOverlays() {
   setSortOrder(app::OverlaySlot::Watch, 20);
   setSortOrder(app::OverlaySlot::Settings, 30);
   setSortOrder(app::OverlaySlot::Keyboard, 40);
+  setSortOrder(app::OverlaySlot::VoiceIsland, 45);
   setSortOrder(app::OverlaySlot::Pointer, 60);
   return domain::okVoid();
 }

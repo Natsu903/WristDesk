@@ -74,6 +74,21 @@ constexpr std::array<TriText, static_cast<std::size_t>(StrId::Count)> kStrings =
     {"按原文输入", "按原文輸入", "Raw Text"},
     {"清空并切换", "清空並切換", "Discard"},
     {"继续输入", "繼續輸入", "Continue"},
+    {"Ctrl", "Ctrl", "Ctrl"},
+
+    // Voice Dynamic Island
+    {"正在聆听 · 直接说话", "正在聆聽 · 直接說話", "Listening · Speak now"},
+    {"已暂停 · 点击继续", "已暫停 · 點擊繼續", "Paused · Tap to resume"},
+    {"识别中...", "辨識中...", "Recognizing..."},
+    {"正在加载语音模型...", "正在載入語音模型...", "Loading voice model..."},
+    {"下载离线语音模型", "下載離線語音模型", "Download Voice Model"},
+    {"首次使用需下载 ~155MB 离线模型", "首次使用需下載 ~155MB 離線模型", "One-time ~155MB offline model"},
+    {"下载模型中", "下載模型中", "Downloading model"},
+    {"正在解压模型...", "正在解壓模型...", "Extracting model..."},
+    {"默认麦克风", "預設麥克風", "Default Mic"},
+    {"未检测到麦克风", "未偵測到麥克風", "No Microphone"},
+    {"退格", "退格", "Del"},
+    {"选择输入麦克风", "選擇輸入麥克風", "Select Input Microphone"},
 
     // Settings header & paused recovery
     {"WristDesk 设置", "WristDesk 設定", "WristDesk Settings"},
@@ -357,6 +372,36 @@ std::string translateStatusHint(const std::string& code, UiLocale locale) {
   }
   if (code == "pasted_from_clipboard") {
     return s("已粘贴", "已貼上", "Pasted");
+  }
+  if (code == "voice.dll_missing") {
+    return s("缺少语音运行库组件", "缺少語音執行庫元件", "Voice runtime DLL missing");
+  }
+  if (code == "voice.mic_disconnected") {
+    return s("麦克风已断开，请重新选择", "麥克風已中斷，請重新選擇", "Microphone disconnected");
+  }
+  if (code == "voice.no_mic_device") {
+    return s("未检测到可用麦克风", "未偵測到可用麥克風", "No microphone detected");
+  }
+  if (code == "voice.mic_open_failed" || code == "voice.mic_unavailable" ||
+      code == "voice.mic_init_failed" || code == "voice.mic_start_failed" ||
+      code == "voice.mic_format_failed" || code == "voice.unsupported_format" ||
+      code == "voice.capture_client_failed" || code == "voice.mic_start_timeout" ||
+      code == "voice.mic_error" || code == "voice.com_init_failed" ||
+      code == "voice.enumerator_failed" || code == "voice.event_create_failed") {
+    return s("无法打开所选麦克风", "無法開啟所選麥克風", "Failed to open microphone");
+  }
+  if (code == "voice.download_cancelled") {
+    return s("已取消模型下载", "已取消模型下載", "Model download cancelled");
+  }
+  if (code == "voice.download_failed") {
+    return s("模型下载失败，请检查网络", "模型下載失敗，請檢查網路", "Model download failed");
+  }
+  if (code == "voice.extract_failed") {
+    return s("模型解压失败，请重试", "模型解壓失敗，請重試", "Model extraction failed");
+  }
+  if (code == "voice.model_load_failed" || code == "voice.recognizer_init_failed" ||
+      code == "voice.vad_init_failed") {
+    return s("语音模型加载失败", "語音模型載入失敗", "Failed to load voice model");
   }
   return s("操作异常，请重试", "操作異常，請重試", "Action failed, please retry");
 }

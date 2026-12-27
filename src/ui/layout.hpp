@@ -1,5 +1,6 @@
 #pragma once
 
+#include <array>
 #include <cstdint>
 #include <optional>
 #include <string>
@@ -43,6 +44,7 @@ enum class ItemStyle : std::uint8_t {
   AlertCard,
   Toast,
   TextLabel,
+  VoiceIslandMicRow,
 };
 
 enum class IconPlacement : std::uint8_t {
@@ -103,6 +105,18 @@ struct PanelLayout {
   bool statusIsError{false};
   bool draggableHover{false};
   bool grabbing{false};
+
+  // Voice Dynamic Island rendering metadata
+  bool isDynamicIsland{false};
+  std::array<float, 7> voiceWaveBars{0.15f, 0.15f, 0.15f, 0.15f, 0.15f, 0.15f, 0.15f};
+  bool voiceWaveActive{false};
+  bool voiceSpeechDetected{false};
+  bool voicePaused{false};
+  domain::RectF voiceWaveRect{};
+  float voiceProgressBarValue{-1.0f};  // >= 0.0f renders Dynamic Island progress bar
+  domain::RectF voiceProgressRect{};
+  std::string voiceSublineUtf8;
+  domain::RectF voiceSublineRect{};
 };
 
 // Friendly localized message translation for internal status/error IDs (fixes M01 & Q01).
@@ -135,6 +149,12 @@ class LayoutEngine {
   static constexpr float kWatchLogicalHeight = 277.0f;
   static constexpr float kSettingsLogicalWidth = 720.0f;
   static constexpr float kSettingsLogicalHeight = 460.0f;
+  static constexpr float kVoiceIslandLogicalWidth = 580.0f;
+  static constexpr float kVoiceIslandCompactHeight = 86.0f;
+
+  // Single source of truth for Keyboard Mic button rect (used by layout & 3D anchoring).
+  static domain::RectF keyboardMicButtonRect(bool isVrc);
+
   PanelLayout buildWatchLayout(
       const app::WatchViewModel& vm, domain::LayoutRevision rev) const;
 
@@ -149,6 +169,9 @@ class LayoutEngine {
 
   PanelLayout buildSettingsLayout(
       const app::SettingsViewModel& vm, domain::LayoutRevision rev) const;
+
+  PanelLayout buildVoiceIslandLayout(
+      const app::VoiceIslandViewModel& vm, domain::LayoutRevision rev) const;
 
   // Resolves a key index (stored in Hit::controlParam) to its KeyDef for the given page.
   const std::vector<KeyDef>& keysForPage(domain::KeyboardPage page) const;

@@ -63,7 +63,7 @@ class OpenVrOverlayHost final : public app::IOverlayHost {
 
  private:
   std::string keyPrefix_;
-  std::array<std::uint64_t, 6> handles_{};
+  std::array<std::uint64_t, 7> handles_{};
   std::uint64_t dashboardThumbHandle_{0};
   float dashboardScaleX_{1.0f};
   float dashboardScaleY_{1.0f};

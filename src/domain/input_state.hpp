@@ -23,6 +23,7 @@ enum class PanelKind : std::uint8_t {
   Keyboard,
   Settings,
   ConfirmDialog,
+  VoiceIsland,
 };
 
 enum class ControlKind : std::uint8_t {
@@ -113,6 +114,21 @@ enum class ActionId : std::uint32_t {
   KbToggleOutputTarget,
   KbVrcSend,
   KbVrcClear,
+  KbCtrlToggle,
+  KbVoiceToggle,
+
+  // Voice Dynamic Island
+  VoiceToggleListen,
+  VoiceToggleMicList,
+  VoiceBackspace,
+  VoiceClose,
+  VoiceDownloadModel,
+  VoiceSelectMic0,
+  VoiceSelectMic1,
+  VoiceSelectMic2,
+  VoiceSelectMic3,
+  VoiceSelectMic4,
+  VoiceSelectMic5,
 };
 
 enum class HitOutcome : std::uint8_t {

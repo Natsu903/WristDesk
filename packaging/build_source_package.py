@@ -10,7 +10,7 @@ import zipfile
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 OUT_DIR = ROOT / "out" / "release"
-VERSION = "1.3.0"
+VERSION = "1.4.0"
 ARCHIVE_NAME = f"WristDesk-{VERSION}-source.zip"
 TOP_DIR = f"WristDesk-{VERSION}"
 
@@ -48,6 +48,10 @@ MINIMAL_THIRD_PARTY = [
     "third_party/librime/dist/lib/rime.lib",
     "third_party/librime/dist/lib/rime.dll",
     "third_party/pinyin_simp",
+    "third_party/sherpa_onnx/include/sherpa-onnx/c-api/c-api.h",
+    "third_party/sherpa_onnx/lib/sherpa-onnx-c-api.dll",
+    "third_party/sherpa_onnx/lib/onnxruntime.dll",
+    "third_party/sherpa_onnx/lib/onnxruntime_providers_shared.dll",
 ]
 
 SKIP_DIR_NAMES = {"__pycache__", ".git", ".vs", ".vscode"}
@@ -96,6 +100,9 @@ def collect_files() -> list[pathlib.Path]:
             and rel.parts[2] == "source"
             and p.suffix.lower() in EXCLUDE_ASSET_SOURCE_EXTS
         ):
+            continue
+        # Exclude pre-bundled SenseVoice-Small INT8 model (~226MB) so source zip stays lightweight
+        if len(rel.parts) >= 3 and rel.parts[0] == "assets" and rel.parts[1] == "asr" and rel.parts[2] == "sense-voice":
             continue
         files.add(p)
 

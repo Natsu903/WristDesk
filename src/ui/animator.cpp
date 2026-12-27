@@ -413,4 +413,96 @@ bool PoseSpringTrack::advance(double dtSec, domain::Pose& outPose) {
   return true;
 }
 
+void DynamicIslandTrack::open() {
+  if (mode_ == Mode::Open || mode_ == Mode::Opening) return;
+  if (mode_ == Mode::Closed) {
+    progress_ = 0.0f;
+    vel_ = 0.0f;
+  } else {
+    progress_ = std::clamp(progress_, 0.0f, 1.0f);
+    vel_ = 0.0f;
+  }
+  mode_ = Mode::Opening;
+}
+
+void DynamicIslandTrack::close() {
+  if (mode_ == Mode::Closed || mode_ == Mode::Closing) return;
+  closeStartT_ = std::clamp(progress_, 0.0f, 1.06f);
+  closeProgress_ = 0.0f;
+  vel_ = 0.0f;
+  mode_ = Mode::Closing;
+}
+
+void DynamicIslandTrack::closeImmediate() {
+  mode_ = Mode::Closed;
+  progress_ = 0.0f;
+  vel_ = 0.0f;
+  closeStartT_ = 0.0f;
+  closeProgress_ = 1.0f;
+}
+
+bool DynamicIslandTrack::advance(double dtSec) {
+  const float dt = static_cast<float>(std::clamp(dtSec, 0.0, 0.1));
+  if (dt <= 0.0f || (mode_ != Mode::Opening && mode_ != Mode::Closing)) return false;
+
+  const float prevProgress = progress_;
+  const float prevAlpha = alpha();
+
+  if (mode_ == Mode::Opening) {
+    // Analytical slightly-underdamped spring (zeta=0.82, omega=24.0) for crisp Apple-like settle.
+    const float x0 = progress_ - 1.0f;
+    const float decay = kOpenZeta * kOpenOmega;
+    const float omegaD = kOpenOmega * std::sqrt(std::max(0.0f, 1.0f - kOpenZeta * kOpenZeta));
+    const float expTerm = std::exp(-decay * dt);
+    const float c1 = x0;
+    const float c2 = (omegaD > 1e-4f) ? ((vel_ + decay * x0) / omegaD) : 0.0f;
+    const float cosT = std::cos(omegaD * dt);
+    const float sinT = std::sin(omegaD * dt);
+    const float x1 = expTerm * (c1 * cosT + c2 * sinT);
+    const float v1 = expTerm * ((-decay * c1 + omegaD * c2) * cosT + (-decay * c2 - omegaD * c1) * sinT);
+
+    progress_ = std::clamp(1.0f + x1, 0.0f, 1.06f);
+    vel_ = v1;
+
+    if (std::fabs(progress_ - 1.0f) < kSettleEps && std::fabs(vel_) < 0.005f) {
+      progress_ = 1.0f;
+      vel_ = 0.0f;
+      mode_ = Mode::Open;
+    }
+  } else {
+    closeProgress_ = std::clamp(closeProgress_ + static_cast<float>(dt / kCloseSec), 0.0f, 1.0f);
+    const float eased = evalEaseOutCubicBezier(closeProgress_);
+    progress_ = closeStartT_ * (1.0f - eased);
+    if (closeProgress_ >= 1.0f - kSettleEps || progress_ <= kSettleEps) {
+      progress_ = 0.0f;
+      closeProgress_ = 1.0f;
+      mode_ = Mode::Closed;
+    }
+  }
+
+  return (std::fabs(progress_ - prevProgress) > 1e-5f) ||
+         (std::fabs(alpha() - prevAlpha) > 1e-5f);
+}
+
+bool DynamicIslandTrack::isVisible() const {
+  return mode_ != Mode::Closed;
+}
+
+bool DynamicIslandTrack::isActive() const {
+  return mode_ == Mode::Opening || mode_ == Mode::Closing;
+}
+
+float DynamicIslandTrack::progress() const {
+  return std::clamp(progress_, 0.0f, 1.06f);
+}
+
+float DynamicIslandTrack::alpha() const {
+  if (mode_ == Mode::Closed) return 0.0f;
+  if (mode_ == Mode::Open) return 1.0f;
+  if (mode_ == Mode::Closing) {
+    return std::clamp(1.0f - evalEaseOutCubicBezier(closeProgress_), 0.0f, 1.0f);
+  }
+  return std::clamp(progress_ * 1.45f, 0.0f, 1.0f);
+}
+
 }  // namespace wd::ui
